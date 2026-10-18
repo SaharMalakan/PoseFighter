@@ -172,6 +172,15 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 - **Review-Tool** (`posefighter/review.py`, reines OpenCV-Fenster): Darstellung (`render`) und Tastenlogik (`handle_key`) sind vom Fenster getrennt und per pytest geprüft. Zusätzlich zu `[`/`]` funktionieren **`i`/`o`** für Onset/Offset (auf deutschen Tastaturen liegen `[`/`]` auf AltGr+8/9). Großbuchstaben `A`/`D` springen 10 Frames, ein Klick in den Streifen springt zum Frame.
 - **Annehmen ohne Korrektur** übernimmt die automatischen Werte als `onset_frame`/`offset_frame`; `auto_onset`/`auto_offset` werden immer mitgeschrieben (Vergleich manuell vs. automatisch in Teil 2). `annotations.csv` wird nach jeder Änderung atomar geschrieben.
 
+## 2026-10-19 – Visualisierung und Doku (M7)
+
+- **Laufsteuerungs-Analyse offline mit dem echten Automaten:** `visualization.py` rechnet den `HeadLeanController` mit den *aktuellen* Schwellen über jeden Clip nach (beide Referenzen, inkl. Gating). So lassen sich `enter_threshold`, `exit_threshold` und `hold_after_s` datenbasiert einstellen, ohne neu aufzunehmen: max. |d| je Klasse (würden Angriffe auslösen?), Trefferquote Klick/Halten gegen das Soll je Neige-Variante, Histogramm der Neigedauern (Trennung kurz/gehalten an `hold_after_s`), Fehlauslösungen in Nicht-Neige-Clips.
+- **Ausrichtung der Zeitverläufe:** am Onset aus dem Review (`annotations.csv`), sonst automatisch, sonst am Cue; die Quelle steht im Titel. Mittelwert/Standardabweichung nur, wo ≥ 3 Clips beitragen.
+- **Strichmännchen** in Spiegelansicht (x gespiegelt, wie sich die Person sieht); rot = mittlere Pose.
+- **Farben:** Okabe-Ito-Palette (farbenblindfreundlich), Schwellen gestrichelt eingezeichnet, Balken mit Werten (auch 0 %).
+- Geprüft auf einem **synthetischen Datensatz** (3 Personen, 99 Clips); echte Abbildungen entstehen nach den ersten Aufnahmen. Hinweis: Die synthetischen Bewegungen bewegen die Schultern mit dem Kopf mit, deshalb ist dort die Referenz `shoulder` deutlich schwächer – bei echten Daten neu bewerten.
+- **Einwilligungsvorlage** in `docs/aufnahmeanleitung.md` mit Platzhaltern für Löschfrist und Kontakt (mit der HSD abstimmen).
+
 ## 2026-10-18 – Kleinkram aus M2
 
 - **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.

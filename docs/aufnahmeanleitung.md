@@ -1,0 +1,95 @@
+# Aufnahmeanleitung
+
+Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Probanden** (stehen vor der Kamera). Ziel: etwa 5 Personen nehmen jede Bewegung mehrfach auf, mit wechselndem Raum, Licht, Kleidung und Abstand. Gespeichert werden nur Skelettpunkte – keine Bilder, keine Namen.
+
+## Vorbereitung (Aufnahmeleitung, ca. 10 min)
+
+1. Laptop auf **Brusthöhe** (Tisch + Kiste), Kamera leicht nach unten geneigt, Netzteil angeschlossen.
+2. Spielfläche ca. 2 × 2 m frei räumen, Mitte am Boden markieren (Klebeband), Abstand zur Kamera **2,5–3,5 m**.
+3. Licht von vorne, keine starke Gegenlicht-Quelle (Fenster hinter der Person vermeiden).
+4. Kontrolle:
+   ```
+   uv run python scripts/check_setup.py --snapshot
+   ```
+   `debug/snapshot.png` ansehen: ganzer Körper von Kopf bis Fuß im Bild, Skelett passt, Statuszeile „ganzer Körper im Bild“. Die Live-Ansicht (`uv run python main.py`) zeigt FPS – unter ~25 FPS mehr Licht schaffen.
+5. Pseudonym vergeben (P01, P02, …) und in `data/participants.csv` Händigkeit (`left`/`right`) und optional Körpergröße eintragen. **Keine Namen** in Dateien oder Notizen.
+
+## Einwilligung (Vorlage)
+
+*Vorlage – vor der ersten Aufnahme mit den Datenschutzvorgaben der HSD bzw. der Betreuung abstimmen (Löschfrist, Verantwortliche, Kontakt).*
+
+> **Einwilligung zur Aufnahme von Bewegungsdaten – Projekt „PoseFighter“ (HSD)**
+>
+> Ich nehme freiwillig an Bewegungsaufnahmen für ein studentisches Projekt der Hochschule Düsseldorf teil. Aufgezeichnet werden ausschließlich **Koordinaten von Körperpunkten** (Skelettdaten), die eine Software aus dem Kamerabild berechnet. **Es werden keine Fotos, Videos oder Tonaufnahmen gespeichert.** Die Daten werden unter einem Pseudonym (z. B. „P03“) abgelegt; die Zuordnung Pseudonym ↔ Name wird nur auf diesem Blatt geführt und nicht digital gespeichert.
+>
+> Zweck: Training und Bewertung eines Erkennungsmodells für Kampfspiel-Bewegungen; Darstellung in der Projektdokumentation und auf der KI-Con (nur Diagramme/Skelette, keine Bilder von mir).
+>
+> Ich kann die Aufnahme jederzeit ohne Angabe von Gründen abbrechen und die Löschung meiner Daten verlangen (Pseudonym nennen, Kontakt: ______________). Die Daten werden nach Projektende, spätestens am __________, gelöscht oder nur anonym weiterverwendet.
+>
+> Pseudonym: ______  Datum: __________  Unterschrift: ______________________
+
+## Ablauf mit der Person (ca. 25–30 min pro Session)
+
+1. **Erklären (2 min):** „Du musst nichts drücken. Der Bildschirm zeigt groß, was du tun sollst, es piept beim Start. Wenn du aus dem Bild gehst, pausiert alles. Du kannst jederzeit aufhören.“
+2. **Kleidung:** Bequem; Hände und Füße sollen sichtbar sein (keine sehr weiten Ärmel/Mäntel). Schuhe dürfen anbleiben. Notieren, was getragen wird (z. B. „schwarzer Hoodie“).
+3. **Protokoll basis** starten (Einzelclips, ca. 86 Clips, alle 25 Clips eine Pause):
+   ```
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"
+   ```
+   - Erst **2 s gerade stehen, Kopf mittig** (Kalibrierung, Fortschrittsbalken).
+   - Dann je Clip: Anzeige der Bewegung („SCHLAG – rechte Hand“) mit Countdown → „Bereit … still stehen“ → Piepton + **„LOS!“** → Bewegung einmal ausführen → zurück in die Grundstellung und ruhig stehen bis „Gespeichert ✓“.
+   - Bei „Wiederholen: Füße nicht im Bild“ o. Ä. weiter nach hinten gehen bzw. Position korrigieren; der Clip kommt sofort noch einmal.
+   - **Pause** nach 25 Clips (30 s, oder früher weiter, wenn die Person ruhig in der Mitte steht).
+4. **Protokoll sequenz** (90 s): Die Person reagiert auf zufällige Cues; dazwischen locker stehen oder zum „Laufen“ den Kopf neigen.
+   ```
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml
+   ```
+5. **Protokoll frei** (60 s): Alltagsbewegungen nach Anweisung (Winken, Reden, Strecken …) – **nicht** schlagen/treten/springen. Diese Daten sind entscheidend gegen Fehlauslösungen.
+   ```
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml
+   ```
+6. Fenster mit **Esc** schließen, wenn die Zusammenfassung erscheint. Jeder Clip ist sofort gespeichert – auch ein Abbruch mit Esc verliert nichts.
+
+Eine **kurze Probe-Session** (2 Clips je Klasse) zum Kennenlernen: `--collect.participant P00 --collect.reps_override 2`.
+
+## Hinweise für die Bewegungen
+
+| Bewegung | So ausführen |
+|---|---|
+| Schlag (links/rechts) | Aus der Kampfhaltung schnell nach vorne schlagen, sofort zurück |
+| Tritt (links/rechts) | Nach vorne oder seitlich treten, zurück in die Grundstellung |
+| Sprung | Einmal hochspringen, ruhig landen |
+| Ducken | Schnell in die Knie, kurz halten, wieder hoch |
+| Block | Unterarme vors Gesicht, kurz halten, lösen |
+| Neigen kurz | Kopf/Oberkörper kurz zur Seite und sofort zurück (ein Schritt) |
+| Neigen halten | Zur Seite neigen, ca. 1,5 s halten, zurück (Laufen) |
+| Ruhe | Locker in Kampfhaltung stehen, wippen, Gewicht verlagern – nicht angreifen |
+
+Links/rechts ist immer **aus Sicht der Person** gemeint (das Bild ist gespiegelt wie ein Spiegel).
+
+## Variationen und Planung
+
+- Pro Person **2–3 Sessions** an verschiedenen Tagen/Orten: Raum, Licht (Tageslicht, Kunstlicht, abends), Kleidung (eng/weit, hell/dunkel), Abstand (2,5 m / 3,5 m), Kamerahöhe leicht variieren.
+- Reihenfolge je Session: `basis` → `sequenz` → `frei` (die Person ist dann aufgewärmt und kennt die Bewegungen).
+- In `--collect.notes` immer Raum, Licht, Kleidung und Abstand notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
+
+## Danach (Aufnahmeleitung)
+
+```
+uv run python -m posefighter.dataset_index            # Übersicht: Clips pro Klasse × Person
+uv run python -m posefighter.review --participant P01 --only-pending
+uv run python -m posefighter.visualization --participant P01
+```
+
+Im Review die automatischen Onsets prüfen (gelb = Cue, cyan = automatisch, grün = gesetzt) und Clips annehmen (Enter) oder ablehnen (x).
+
+## Fehlerbehebung
+
+| Problem | Lösung |
+|---|---|
+| „KEINE PERSON“ | Ganz ins Bild treten, Licht verbessern |
+| „FÜSSE NICHT IM BILD“ | Weiter weg stellen oder Kamera tiefer/neigen |
+| Kalibrierung startet immer neu | Ruhig und gerade stehen, Kopf nicht bewegen |
+| FPS unter 20 | Mehr Licht (Auto-Belichtung), `--pose.model lite`, andere Programme schließen |
+| Kamera nicht gefunden | `uv run python scripts/check_setup.py --list-cameras`, dann `--camera.device_index N` |
+| „Mehrere Personen erkannt“ | Zuschauer aus dem Bild; ggf. `--pose.roi_x 0.2 0.8` |
