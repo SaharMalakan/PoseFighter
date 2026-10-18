@@ -1,0 +1,120 @@
+# PoseFighter – zentrale Konfiguration.
+# Jeder Wert kann per CLI in Punktnotation überschrieben werden, z. B. --camera.device_index 1
+# (nur Argumente, die in main.py registriert sind). Relative Pfade gelten ab dem Projektordner.
+
+applicationame: PoseFighter   # (sic) SignalHub liest diesen Schlüssel – nur als QSettings-Name, nicht als Fenstertitel
+app: live                     # live | collect
+mode: none                    # none | record | replay (SignalHub)
+engine:
+  speed: 5                    # 5 = "Realtime" (QTimer 1 ms); die Kamera taktet die Pipeline
+  history: 150                # Schritte im History-Puffer (Zurückspulen mit "-")
+  autoclose: false            # true = Fenster schließt sich bei EngineMode.TERMINATE
+recorder:
+  file: record/session.pickle
+  record: [poseDetector]
+  replay: [poseDetector]
+
+camera:
+  device_index: 0
+  backend: dshow              # dshow | msmf | any  (Windows: dshow + MJPG meist schnell)
+  width: 1280
+  height: 720
+  fps: 30
+  mjpg: true
+  mirror: true                # nur für Anzeige/Steuerung, NICHT für die Inferenz
+  threaded: true              # Capture-Thread, immer das neueste Bild
+  frame_timeout_ms: 100       # step() wartet so lange auf ein neues Bild
+  lost_after_s: 1.0           # so lange ohne Bild -> camera_ok = false
+  reconnect_s: 2.0            # Abstand zwischen Wiederverbindungsversuchen
+
+pose:
+  model: full                 # lite | full | heavy
+  model_dir: models
+  inference_width: 640        # Bild vor der Inferenz herunterskalieren (Landmarks sind normiert)
+  num_poses: 2                # >1, damit Zuschauer im Hintergrund aussortiert werden können
+  min_pose_detection_confidence: 0.5
+  min_pose_presence_confidence: 0.5
+  min_tracking_confidence: 0.5
+
+person:
+  strategy: center_largest    # Startauswahl: nahe Spielflächenmitte + größter Rumpf, danach Tracking
+  center_x: 0.5               # Spielflächenmitte im (ungespiegelten) Bild, normiert
+  max_lost_frames: 10
+  max_jump: 0.6               # max. Hüftsprung pro Bild in Rumpflängen, sonst andere Person
+
+preprocessing:
+  joint_set: body             # body = 0 (Nase) + 11..32; Gesichtspunkte 1..10 verwerfen
+  min_visibility: 0.5
+  scale_ema_alpha: 0.02       # Rumpflänge langsam nachführen (nur im ruhigen, aufrechten Stand)
+  upright_tolerance: 0.15     # |L/L0 - 1| und Rumpfneigung, ab der nicht mehr nachgeführt wird
+  calm_velocity: 0.5          # Hüftgeschwindigkeit in Rumpflängen/s, unter der die Person "ruhig" ist
+  one_euro: {min_cutoff: 1.5, beta: 0.05, d_cutoff: 1.0}   # nur Anzeige – Rohdaten bleiben ungefiltert
+
+calibration:                  # gemeinsam für Preprocessor (L0, Standhöhe) und Locomotion (Baseline)
+  seconds: 2.0                # so lange ruhig und gerade stehen
+  recalibrate_after_absence_s: 3.0   # Besucherwechsel auf der KI-Con
+  max_velocity: 0.6           # Hüftgeschwindigkeit in Rumpflängen/s, darüber zählt der Frame nicht
+
+locomotion:
+  mode: head_lean             # head_lean | off
+  reference: hip              # hip = Kopf relativ zur Hüftmitte | shoulder = nur Nackenneigung
+  head_points: [0, 7, 8]      # Nase, linkes/rechtes Ohr – nach Visibility gewichtet
+  enter_threshold: 0.30       # in Rumpflängen, ab hier gilt "geneigt"
+  exit_threshold: 0.18        # Hysterese: zurück in der Ausgangsposition
+  hold_after_s: 0.30          # länger geneigt = HALTEN (durchgehend laufen)
+  tap_press_ms: 80            # Länge des "Klicks" bei kurzem Neigen
+  min_tap_gap_s: 0.10         # Entprellung zwischen zwei Klicks
+  early_press: false          # true = schon beim Neigen drücken (weniger Latenz)
+  baseline_ema_alpha: 0.01    # Ausgangsposition langsam nachführen, nur im Zustand NEUTRAL
+  one_euro: {min_cutoff: 1.0, beta: 0.3, d_cutoff: 1.0}
+  gate:                       # Neigung ignorieren, solange andere Bewegungen laufen
+    ankle_lift: 0.35          # Knöchel-Höhenunterschied in Rumpflängen (Tritt)
+    root_vel_y: 1.5           # vertikale Hüftgeschwindigkeit in Rumpflängen/s (Sprung/Ducken)
+    release_s: 0.25           # Sperre bleibt nach dem Ende der Bewegung noch so lange aktiv
+  invert: false
+
+labels: [idle, lean, jump, crouch, punch, kick, block, special]
+
+display:                      # Anzeigenamen (HUD/Cues); fehlende Labels werden groß geschrieben angezeigt
+  labels: {idle: RUHE, lean: NEIGEN, jump: SPRUNG, crouch: DUCKEN, punch: SCHLAG, kick: TRITT,
+           block: BLOCK, special: SPEZIAL}
+  variants: {left: links, right: rechts, left_tap: "links, kurz", right_tap: "rechts, kurz",
+             left_hold: "links, halten", right_hold: "rechts, halten"}
+
+collect:
+  participant: P00
+  protocol: protocols/basis.yml
+  out_dir: data/raw
+  notes: ""                   # z. B. "Raum A, Tageslicht, schwarzer Hoodie, 3 m"
+  beep: true
+  reps_override: null         # z. B. 2 für eine kurze Test-Session
+  ready_s: 1.0                # so lange vollständig im Bild, bevor es losgeht
+  done_hold_s: 5.0            # Zusammenfassung so lange zeigen, dann Engine beenden
+  min_valid_ratio: 0.9
+  min_key_visibility: 0.5
+  max_gap_ms: 200
+  max_retries: 2
+
+segmentation:
+  relevant_joints:            # Indizes, "root" (Hüftmitte) oder "head" (Kopfversatz)
+    punch: [13, 14, 15, 16]
+    block: [13, 14, 15, 16]
+    special: [15, 16]
+    kick: [25, 26, 27, 28, 31, 32]
+    jump: [root]
+    crouch: [root]
+    lean: [head]              # Kopfmitte relativ zur Referenz (siehe locomotion.reference)
+    idle: [root]
+  smooth_frames: 3
+  k_mad: 4.0
+  min_threshold: 0.2          # Untergrenze der Schwelle in Rumpflängen/s (sehr ruhiger Pre-Roll)
+  min_active_frames: 3
+  search_before_cue_s: 0.3
+  merge_gap_s: {default: 0.5, crouch: 1.0, block: 1.5, lean: 2.0}  # aktive Abschnitte zusammenfassen
+
+overlay:
+  replay_realtime: true       # im Replay mit Originaltempo abspielen
+  graph_seconds: 5.0          # Zeitfenster des Locomotion-Graphen
+
+perf:
+  log: ""                     # z. B. debug/perf.csv – schreibt Stage-Zeiten pro Frame
