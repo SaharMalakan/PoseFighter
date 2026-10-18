@@ -163,6 +163,15 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 - **Anzeigenamen** je Klasse/Variante in `config.yml` (`display.variants_by_label`, z. B. „SCHLAG – rechte Hand“), damit neue Labels ohne Codeänderung lesbar angezeigt werden.
 - **Töne:** Countdown-Ticks 600 Hz, GO/Cue 1000 Hz, Frei-Anweisung 800 Hz, Ende 3 × 1200 Hz (jeweils in eigenem Thread).
 
+## 2026-10-19 – Segmentierung und Review (M6)
+
+- **Energie der Gliedmaßen hüftzentriert:** Für Gelenkindizes wird die Geschwindigkeit der *hüftzentrierten* Positionen (in Rumpflängen/s) verwendet, damit ein Schritt oder Wippen nicht als Arm-/Beinbewegung zählt; `root` (Sprung/Ducken) nutzt die globale Hüftgeschwindigkeit, `head` (Neigen) die Änderungsrate des Kopfversatzes. Skala L0 aus der Kalibrierung in den Clip-Metadaten.
+- **Untergrenze der Schwelle** `min_threshold` (0,2 Rumpflängen/s): Bei sehr ruhigem Pre-Roll ist die MAD ≈ 0 und schon Zittern würde als Onset zählen.
+- **Offset mit Überbrückung** `merge_gap_s` je Klasse: Halte-Aktionen (Ducken, Block, Neigen-Halten) bestehen aus „hin – halten – zurück“; die Geschwindigkeit ist in der Haltephase klein. Aktive Abschnitte mit kürzerer Lücke werden zusammengefasst (Standard 0,5 s; Ducken 1,0; Block 1,5; Neigen 2,0).
+- **Sequenzen:** Suche ab `search_before_cue_s` vor dem Cue (Antizipation) bis zum nächsten Cue, Baseline aus `baseline_window_s` Ruhe davor. `idle`-Clips und der Frei-Modus werden nicht segmentiert (alles Ruhe).
+- **Review-Tool** (`posefighter/review.py`, reines OpenCV-Fenster): Darstellung (`render`) und Tastenlogik (`handle_key`) sind vom Fenster getrennt und per pytest geprüft. Zusätzlich zu `[`/`]` funktionieren **`i`/`o`** für Onset/Offset (auf deutschen Tastaturen liegen `[`/`]` auf AltGr+8/9). Großbuchstaben `A`/`D` springen 10 Frames, ein Klick in den Streifen springt zum Frame.
+- **Annehmen ohne Korrektur** übernimmt die automatischen Werte als `onset_frame`/`offset_frame`; `auto_onset`/`auto_offset` werden immer mitgeschrieben (Vergleich manuell vs. automatisch in Teil 2). `annotations.csv` wird nach jeder Änderung atomar geschrieben.
+
 ## 2026-10-18 – Kleinkram aus M2
 
 - **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.
