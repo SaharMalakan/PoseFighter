@@ -42,3 +42,48 @@ Der Körper bleibt in der Mitte der Spielfläche.
 - **OpenCV-Konflikt:** MediaPipe zieht `opencv-contrib-python`, SignalHub `opencv-python`; beide schreiben in `cv2/` und überschreiben sich (Deinstallation des einen beschädigt das andere). Lösung: `override-dependencies = ["opencv-python; sys_platform == 'never'"]`; `opencv-contrib-python` (Obermenge) bleibt. Installiert ist OpenCV 5.0.0.
 - **Zertifikate beim Modell-Download:** Die uv-Python (OpenSSL) findet die Google-Root-CA nicht im Windows-Speicher (Windows lädt Roots erst bei Bedarf). `download_models.py` versucht erst den Systemspeicher und fällt dann auf `certifi` zurück (kommt mit MediaPipe).
 - Noch **nicht** installiert: `torch`, `scikit-learn` (Teil 2), `vgamepad` + ViGEmBus (Teil 3).
+
+## 2026-10-18 – Vorprojekt (Semester 4) als Referenz
+
+Die lokale, ausimplementierte Version auf OneDrive ließ sich nicht lesen („Der Clouddateianbieter wird nicht ausgeführt“ – OneDrive läuft, das Hochschulkonto ist offenbar nicht angemeldet). Gelesen wurde stattdessen das öffentliche Repo `jaboll-ai/GestureRecognitionMPT` (`main` = Vorlage mit TODO-Docstrings, nur Struktur). Übernommen: kurze Modulnamen für `recorder.replay`, `--mode` als registriertes Argument, Zeichnen in normierten Koordinaten. Sobald OneDrive verfügbar ist, `labeling.py`/`visualization.py`/`DOKUMENTATION.md` nachlesen.
+
+## 2026-10-18 – SignalHub: am Quellcode und empirisch verifiziert
+
+Quellcode gelesen (`engine.py`, `module.py`, `configparser.py`, `recorder.py`, `webcam.py`, `galy.py`, `galyQT.py`, `engineSpeed.py`, `mode.py`, `misc.py`, `OpenCVWindow.py`); GALY-Details offscreen geprüft (`QT_QPA_PLATFORM=offscreen`, `window.grab()` → PNG).
+
+**Bestätigt:**
+- Module laufen sequenziell über ein gemeinsames Dict; jedes Modul bekommt nur seine `inputSignals` (fehlende Keys → `None`, kein Fehler). Ohne `inputSignals` (auch `[]`) kommt `None` statt eines Dicts.
+- Rückgabe `dict` oder `(dict, EngineMode.TERMINATE)`; Ausgaben werden gegen `outputSchema` validiert (JSON Schema Draft 2020-12, auf oberster Ebene `additionalProperties: False`). Bei `TERMINATE` wird nicht validiert.
+- `ConfigParser` als erstes Modul, `--cfg` + CLI-Overrides in Punktnotation; Argumente müssen registriert sein, ohne `type=` bleiben sie Strings.
+- Record/Replay über `recorder.record`/`recorder.replay`; das Pickle wird in `Recorder.stop()` geschrieben (nur bei sauberem Beenden).
+- Tasten: Enter = Play/Pause, Leertaste/+ = Einzelschritt, − = zurück, 1–5 = Geschwindigkeit, Esc = Beenden. Stufe 5 = QTimer 1 ms („Realtime“); da `CameraModule.step()` auf das nächste Bild wartet, taktet die Kamera die Pipeline.
+- History-Puffer `engine.history` (Standard 600). Einträge sind flache Dict-Kopien: Arrays werden referenziert, nicht kopiert.
+
+**Abweichungen von den Annahmen:**
+- **Modulnamen:** `camelCase()` nutzt `str.title()` → `"PoseDetector"` wird zu **`posedetector`**. `poseDetector` entsteht nur aus `name="Pose Detector"`. Wir geben daher explizite Namen mit Leerzeichen an (`"Pose Detector"` → `poseDetector`). Doppelte Namen bekommen `_2`, `_3` (globaler Zähler).
+- **`applicationame`** wird gelesen, aber nur als QSettings-Name (Fensterpositionen, Layer-Sichtbarkeit in der Registry) genutzt. Der **Fenstertitel ist immer „Main“**; das Overlay setzt ihn selbst über `SignalHub.galyQT.window`.
+- **Engine startet nicht pausiert**, sondern sofort (außer `engine.speed: 0` oder `engine.singlestep: true`). `engine.speed` muss ein `int` sein, sonst `KeyError` (daher `type=int` für `--engine.speed`).
+- **`stop(data)` bekommt das volle Daten-Dict**, nicht nur die `inputSignals`.
+- **Signale bleiben stehen:** Ein Schritt startet mit allen Signalen des Vorschritts (ohne GALY). Gibt ein Modul einen Key nicht aus, bleibt der alte Wert sichtbar. Unsere Module erkennen neue Daten am `frame_idx`/`ts_ns`.
+- **`config.mode` muss gesetzt sein** (sonst `"replay" in None` → `TypeError`); die Prüfung ist ein Teilstring-Test. `ConfigParser.start()` läuft zweimal.
+- **`store_true`-Argumente** (Default `False`) überschreiben die Config immer → wir nutzen `type=str2bool` mit Default `None`.
+- **GALY-Farben/dtype:** Canvas-Default ist `float64` (Werte 0–1, beim Anzeigen ×255). Für Kamerabilder Canvas `np.uint8`, Farben 0–255 in **BGR** (empirisch: Blit und Zeichenbefehle). Der GALY-Key muss nicht `galy` heißen und nicht im Schema stehen: GALY-Objekte werden vor der Validierung entfernt und bekommen UUID-Keys.
+- **Bug Nebencanvas:** Für Canvases außer dem ersten werden Breite und Höhe beim Fenster vertauscht (`add_canvas_entry` → `OpenCVWindow(shape=(H, W, 3))`). Ein 400×200-Canvas wird als 200×400 angezeigt (gemessen). → Nebencanvases (Locomotion-Graph) sind **quadratisch**.
+- Layer sind global über ihren Namen (nicht pro Canvas), einzeln im Menü „Layer“ schaltbar, Sichtbarkeit wird in QSettings gespeichert. `currentVisibility` wird zu Beginn eines GALY-Streams nicht zurückgesetzt → jeder Stream beginnt mit `canvas()` + `layer()`.
+- GALY hat keine Rechtecke/Polygone → kleine Erweiterung `posefighter/modules/galy_ext.py` über SignalHubs Dispatch-Tabelle `galyCommandTable` (halbtransparente HUD-Panels, Pfeile). `circle()` verlangt `int`-Radius (kein numpy-int).
+- `Replay` spielt so schnell ab, wie der Timer erlaubt (kein Echtzeit-Takt), und beendet mit `TERMINATE` beim letzten Eintrag. Echtzeit-Takt im Replay übernimmt das Overlay anhand der aufgezeichneten Zeitstempel (`overlay.replay_realtime`).
+- Eingebautes `Webcam`-Modul: hat zwar `webcam.flip`, spiegelt dann aber auch das Bild für die Inferenz; dazu kein Prüfen von `read()`, kein `release()`, kein Backend, Resize in jedem Schritt und ein `NameError` im float32-Pfad. → eigenes `CameraModule`.
+- Fehler wie „Modul überschreibt exklusives Signal“ beenden per `exit()`; jedes Signal darf pro Schritt nur ein Modul schreiben (außer `"exclusive": False` im Schema).
+
+## 2026-10-18 – Kamera (Integrated Camera, DirectShow) – Messungen
+
+- **FourCC-Reihenfolge:** Bei DSHOW muss `CAP_PROP_FOURCC = MJPG` **nach** Breite/Höhe/FPS gesetzt werden. Vorher gesetzt meldet die Kamera YUY2 und liefert 720p nur mit 10 FPS (USB-2.0-Bandbreite).
+- **`grab()` ist bei DSHOW ein No-Op** (kehrt sofort zurück, gemessen „500 000 FPS“); gewartet wird in `retrieve()`. Der Zeitstempel wird daher **direkt nach `read()`** genommen (wie vorgegeben), nicht nach `grab()`.
+- **MSMF** braucht ~24 s zum Öffnen (DSHOW ~2 s), liefert sonst dasselbe → Standard bleibt `dshow`.
+- **Bildrate durch Belichtung begrenzt:** Im abends beleuchteten Raum liefert die Kamera mit Auto-Belichtung **16,5–16,7 FPS** (auch bei 640×360 und mit MSMF). Manuelle Belichtung (`exposure` −5…−7) ergibt 30 FPS, das Bild ist dann aber fast schwarz (mittlere Helligkeit 14 statt 105). → Option `camera.exposure` (Standard `null` = Auto); bei manueller Belichtung wird beim Schließen Auto wiederhergestellt, weil der Treiber die Einstellung sonst behält. Für 30 FPS braucht es helles Licht (Tageslicht/Messehalle) oder ein manuelles Exposure mit genug Licht.
+- Kamera-Verlust: Der Capture-Thread meldet nach `lost_after_s` keine Bilder → `camera_ok = false`, Wiederverbindung alle `reconnect_s`.
+
+## 2026-10-18 – Overlay: gespiegeltes Bild per `cv2.flip` statt numpy-View
+
+Idee war, nur **eine** Vollbildkopie pro Schritt im History-Puffer zu halten: Das Overlay gibt die View `frame[:, ::-1]` aus, erst der GALY-Blit kopiert. Gemessen (cProfile, 720p): Der Blit kopiert die View mit negativem Stride pixelweise und braucht **8,7 ms**; `cv2.flip` + Blit zusammen ~2,5 ms. Entscheidung: `cv2.flip`. Kosten: zweite Kopie im History-Puffer (150 × 2,7 MB ≈ 415 MB zusätzlich, bei 32 GB RAM unkritisch; bei Bedarf `engine.history` senken).
+Feste GUI-Kosten von SignalHub pro Bild (720p): Canvas-Reset ~1,8 ms, BGR→RGB + QImage/QPixmap ~5 ms.

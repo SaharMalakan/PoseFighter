@@ -2,6 +2,8 @@
 
 Aufrufe:
     uv run python scripts/check_setup.py --no-camera        # Importe, Versionen, Modelle, Rechte
+    uv run python scripts/check_setup.py --list-cameras     # Indizes 0..5 (DSHOW), Auflösung, FPS
+    uv run python scripts/check_setup.py --snapshot         # debug/snapshot.png
 """
 
 from __future__ import annotations
@@ -172,15 +174,113 @@ def run_no_camera() -> int:
     return 0 if report.failed == 0 else 1
 
 
+# --------------------------------------------------------------------------------------
+# --list-cameras
+# --------------------------------------------------------------------------------------
+
+
+def run_list_cameras(max_index: int, backend: str) -> int:
+    """Testet die Indizes 0..max_index und misst die tatsächlich gelieferte Bildrate."""
+    import time
+
+    from posefighter.core.camera import CameraConfig, CameraError, open_capture
+
+    cfg = load_config()
+    want = cfg.get("camera", {})
+    print(
+        f"Kameras ({backend}, angefragt {want.get('width')}x{want.get('height')}"
+        f"@{want.get('fps')}, MJPG={want.get('mjpg')}):"
+    )
+    found = 0
+    for index in range(max_index + 1):
+        cam_cfg = CameraConfig.from_dict({**want, "device_index": index, "backend": backend})
+        try:
+            cap, info = open_capture(cam_cfg)
+        except CameraError:
+            print(f"  [{index}] –")
+            continue
+        try:
+            # read() statt grab(): bei DirectShow kehrt grab() sofort zurück (No-Op).
+            n, t0, t_first, t_last, image = 0, time.perf_counter(), None, None, None
+            while time.perf_counter() - t0 < 2.5:
+                ok, img = cap.read()
+                if ok:
+                    n, image, t_last = n + 1, img, time.perf_counter()
+                    t_first = t_first or t_last
+            measured = (n - 1) / (t_last - t_first) if n > 2 else 0.0
+            shape = f"{image.shape[1]}x{image.shape[0]}" if image is not None else "kein Bild"
+        finally:
+            cap.release()
+        found += 1
+        print(
+            f"  [{index}] gemeldet {info.actual_size[0]}x{info.actual_size[1]}"
+            f"@{info.actual_fps:.0f} FourCC {info.fourcc}  |  Bild {shape}, "
+            f"gemessen {measured:.1f} FPS"
+        )
+    return 0 if found else 1
+
+
+# --------------------------------------------------------------------------------------
+# --snapshot
+# --------------------------------------------------------------------------------------
+
+
+def run_snapshot(out: Path, warmup_s: float) -> int:
+    """Speichert ein gespiegeltes Kamerabild mit Statuszeile nach ``out``."""
+    import time
+
+    import cv2
+
+    from posefighter.core.camera import Camera, CameraConfig
+
+    cfg = load_config()
+    cam_cfg = CameraConfig.from_dict(cfg.get("camera"))
+    mirror = bool(cfg.get("camera", {}).get("mirror", True))
+    frame = None
+    with Camera(cam_cfg) as cam:
+        t0 = time.perf_counter()
+        while time.perf_counter() - t0 < warmup_s or frame is None:  # Belichtung einschwingen
+            frame = cam.read(1.0) or frame
+            if frame is None and time.perf_counter() - t0 > warmup_s + 3:
+                print("FEHLER: Kamera liefert keine Bilder")
+                return 1
+        info = cam.info
+    image = frame.image
+    view = cv2.flip(image, 1) if mirror else image.copy()
+    h, w = view.shape[:2]
+    status = (
+        f"{w}x{h} {info.fourcc if info else '?'}  gespiegelt={mirror}  "
+        f"{time.strftime('%Y-%m-%d %H:%M:%S')}"
+    )
+    cv2.rectangle(view, (0, h - 40), (w, h), (0, 0, 0), -1)
+    cv2.putText(view, status, (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out), view)
+    print(f"Snapshot gespeichert: {out}  ({status})")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("--no-camera", action="store_true", help="Prüfungen ohne Kamera")
+    parser.add_argument("--list-cameras", action="store_true", help="Kamera-Indizes 0..5 testen")
+    parser.add_argument(
+        "--max-index", type=int, default=5, help="höchster Index für --list-cameras"
+    )
+    parser.add_argument("--backend", default="dshow", help="Backend für --list-cameras")
+    parser.add_argument("--snapshot", action="store_true", help="debug/snapshot.png speichern")
+    parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "debug" / "snapshot.png")
+    parser.add_argument("--warmup", type=float, default=1.5, help="Sekunden Einschwingzeit")
     args = parser.parse_args()
 
     if args.no_camera:
         return run_no_camera()
+    if args.list_cameras:
+        return run_list_cameras(args.max_index, args.backend)
+    if args.snapshot:
+        return run_snapshot(args.out, args.warmup)
     parser.print_help()
     return 0
 

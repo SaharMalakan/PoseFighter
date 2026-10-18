@@ -1,0 +1,109 @@
+"""PoseFighter – SignalHub-Einstieg.
+
+Beispiele:
+    uv run python main.py                                   # --app live
+    uv run python main.py --app collect --collect.participant P01 \
+        --collect.protocol protocols/basis.yml
+    uv run python main.py --mode record --recorder.file record/test.pickle
+    uv run python main.py --mode replay --recorder.file record/test.pickle
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from typing import Any
+
+os.environ.setdefault("GLOG_minloglevel", "2")  # MediaPipe-Logspam auf stderr reduzieren
+
+from SignalHub import ConfigParser, Engine
+
+from posefighter.config import load_config
+from posefighter.modules.camera_module import CameraModule
+from posefighter.modules.overlay import Overlay
+from posefighter.paths import PROJECT_ROOT
+
+log = logging.getLogger("posefighter")
+
+
+def str2bool(value: str) -> bool:
+    """argparse-Typ für true/false (``store_true`` würde die Config immer überschreiben)."""
+    v = str(value).strip().lower()
+    if v in ("1", "true", "yes", "ja", "on"):
+        return True
+    if v in ("0", "false", "no", "nein", "off"):
+        return False
+    raise argparse.ArgumentTypeError(f"Wahrheitswert erwartet, nicht {value!r}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Alle CLI-Argumente in Punktnotation. Default ist immer ``None`` = Wert aus config.yml."""
+    p = argparse.ArgumentParser("PoseFighter", description=__doc__)
+    p.add_argument("--app", choices=["live", "collect"])
+    p.add_argument("--mode", choices=["none", "record", "replay"])
+    p.add_argument("--recorder.file")
+    p.add_argument("--engine.speed", type=int, choices=range(0, 6))
+    p.add_argument("--engine.history", type=int)
+    p.add_argument("--engine.autoclose", type=str2bool)
+    p.add_argument("--camera.device_index", type=int)
+    p.add_argument("--camera.backend", choices=["dshow", "msmf", "any"])
+    p.add_argument("--camera.width", type=int)
+    p.add_argument("--camera.height", type=int)
+    p.add_argument("--camera.fps", type=int)
+    p.add_argument("--camera.mjpg", type=str2bool)
+    p.add_argument("--camera.exposure", type=float)
+    p.add_argument("--camera.mirror", type=str2bool)
+    p.add_argument("--camera.threaded", type=str2bool)
+    p.add_argument("--perf.log")
+    return p
+
+
+def _set_nested(cfg: dict[str, Any], dotted: str, value: Any) -> None:
+    node = cfg
+    *parents, last = dotted.split(".")
+    for part in parents:
+        node = node.setdefault(part, {})
+    node[last] = value
+
+
+def resolve_config(parser: argparse.ArgumentParser) -> dict[str, Any]:
+    """Lädt config.yml + CLI-Overrides genau wie SignalHubs ConfigParser (für die Modulauswahl)."""
+    args = vars(parser.parse_args())
+    cfg = load_config(args["cfg"])
+    for key, value in args.items():
+        if value is not None:
+            _set_nested(cfg, key, value)
+    return cfg
+
+
+def build_modules(cfg: dict[str, Any], config_parser: ConfigParser) -> list:
+    """Modulreihenfolge je nach ``app`` und ``mode`` (siehe README)."""
+    mode = cfg.get("mode", "none")
+    modules: list = [config_parser]
+    if mode != "replay":
+        modules.append(CameraModule())
+    modules.append(Overlay())
+    return modules
+
+
+def main() -> int:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True
+    )
+    # SignalHub löst relative Pfade (z. B. recorder.file) ab dem Arbeitsverzeichnis auf,
+    # PoseFighter ab dem Projektordner – beides gleichziehen.
+    os.chdir(PROJECT_ROOT)
+    parser = build_parser()
+    config_parser = ConfigParser(parser)  # registriert --cfg
+    parser.set_defaults(cfg=str(PROJECT_ROOT / "config.yml"))
+    cfg = resolve_config(parser)
+    log.info("Starte app=%s mode=%s", cfg.get("app"), cfg.get("mode"))
+    modules = build_modules(cfg, config_parser)
+    Engine(modules=modules, signals={}).run({})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

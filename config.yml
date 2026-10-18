@@ -21,6 +21,8 @@ camera:
   height: 720
   fps: 30
   mjpg: true
+  exposure: null              # null = Auto-Belichtung; z. B. -5 = manuell (DSHOW, log2 s) für
+                              # volle 30 FPS bei wenig Licht – Auto senkt dann die Bildrate
   mirror: true                # nur für Anzeige/Steuerung, NICHT für die Inferenz
   threaded: true              # Capture-Thread, immer das neueste Bild
   frame_timeout_ms: 100       # step() wartet so lange auf ein neues Bild
