@@ -1,0 +1,14 @@
+# Realistischer Datenstrom für die Streaming-Evaluation (Reaktionszeit, Fehlauslösungen/min).
+name: sequenz
+mode: sequence
+countdown_s: 3.0
+duration_s: 90
+cue_classes: [punch, kick, jump, crouch, block, lean]
+cue_interval_s: [1.5, 3.5]   # zufällige Abstände zwischen den Cues
+cue_show_s: 1.0              # so lange bleibt ein Cue groß sichtbar
+cue_variants:                # Varianten werden pro Cue zufällig gezogen
+  punch: [left, right]
+  kick: [left, right]
+  lean: [left_tap, right_tap, left_hold, right_hold]
+seed: 7
+instruction: "Auf die Cues reagieren, dazwischen locker stehen oder zum Laufen den Kopf neigen"

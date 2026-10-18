@@ -1,0 +1,19 @@
+# Umgebung
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Modelle (werden per scripts/download_models.py geladen)
+models/*.task
+
+# Daten (Rohdaten bleiben lokal, nur Index/Annotationen ins Repo)
+data/raw/
+data/processed/
+
+# Aufzeichnungen, Debug-Ausgaben, erzeugte Abbildungen
+record/
+debug/
+reports/figures/
+*.pickle

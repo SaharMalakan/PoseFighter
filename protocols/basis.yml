@@ -1,0 +1,20 @@
+# Einzelclips aller Klassen (freihändige Aufnahme nach Protokoll).
+name: basis
+mode: clips
+countdown_s: 2.0
+pause_between_s: 1.0
+break_every: 25
+break_s: 30
+shuffle: true
+seed: 42
+defaults: {pre_roll_s: 1.0, duration_s: 2.5}
+classes:
+  punch:  {reps: 16, variants: [left, right], instruction: "Kampfhaltung, schneller Schlag nach vorne, zurück in Grundstellung"}
+  kick:   {reps: 16, variants: [left, right], duration_s: 3.0, instruction: "Tritt nach vorne/seitlich, zurück in Grundstellung"}
+  jump:   {reps: 10, duration_s: 3.0, instruction: "Einmal hochspringen"}
+  crouch: {reps: 10, duration_s: 3.0, instruction: "Schnell ducken, kurz halten, wieder hoch"}
+  block:  {reps: 10, duration_s: 3.0, instruction: "Unterarme hoch vors Gesicht, kurz halten, lösen"}
+  lean:   {reps: 16, variants: [left_tap, right_tap, left_hold, right_hold], duration_s: 3.5,
+           instructions: {tap: "Kopf kurz zur Seite neigen und sofort zurück", hold: "Kopf zur Seite neigen, ca. 1,5 s halten, zurück"}}
+  idle:   {reps: 8, duration_s: 4.0, instruction: "Locker in Kampfhaltung stehen, wippen, NICHT angreifen"}
+  special: {reps: 0, instruction: "Beide Hände gleichzeitig nach vorne stoßen"}

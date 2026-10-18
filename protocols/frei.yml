@@ -1,0 +1,10 @@
+# Negativdaten: freie Alltagsbewegungen, alles gilt als idle (entscheidend gegen Fehlauslösungen).
+name: frei
+mode: free
+countdown_s: 3.0
+duration_s: 60
+label: idle
+prompts: ["Winken", "Haare richten", "Reden und gestikulieren", "Auf der Stelle treten", "Strecken", "Zur Seite gehen"]
+prompt_every_s: 8
+seed: 3
+instruction: "Natürlich bewegen, aber NICHT schlagen, treten, springen oder ducken"
