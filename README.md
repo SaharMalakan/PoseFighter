@@ -1,5 +1,96 @@
 # PoseFighter
 
-Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen (HSD-Projekt).
+Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen (HSD, Data Science & AI).
+Eine normale Webcam erkennt per MediaPipe 33 Körperpunkte; Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen, Laufen links/rechts steuert eine seitliche Kopfneigung („Head Lean“) regelbasiert.
+Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
-*Wird in M7 vervollständigt.*
+**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2 (Training) und Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
+
+---
+
+## Installation (Windows 11, PowerShell)
+
+```powershell
+winget install --id=astral-sh.uv -e        # Python-/Paketmanager (danach neues Terminal öffnen)
+winget install --id=Git.Git -e
+uv python install 3.12
+git clone <repo> C:\Users\<name>\PoseFighter  # NICHT auf OneDrive ablegen
+cd C:\Users\<name>\PoseFighter
+uv sync                                     # .venv mit allen Paketen (uv.lock)
+uv run python scripts/download_models.py    # MediaPipe-Modelle nach models/
+uv run python scripts/check_setup.py --no-camera
+```
+
+Hinweise: Nur Windows/AMD64 (MediaPipe hat keine ARM-Wheels). `pyproject.toml` erzwingt Windows-Wheels für PyQt5 und schließt `opencv-python` zugunsten von `opencv-contrib-python` aus (siehe `docs/entscheidungen.md`).
+
+## Befehle
+
+| Zweck | Befehl |
+|---|---|
+| Live-Ansicht (Skelett, HUD, Laufsteuerung) | `uv run python main.py` |
+| Aufnahme Einzelclips | `uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"` |
+| Kurze Test-Aufnahme | `… --app collect --collect.participant P00 --collect.reps_override 2` |
+| Aufnahme Sequenz (90 s, Cues) | `uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml` |
+| Aufnahme Negativdaten (60 s, frei) | `uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml` |
+| Pose aufzeichnen (für Replay) | `uv run python main.py --mode record --recorder.file record/test.pickle` |
+| Replay ohne Kamera | `uv run python main.py --mode replay --recorder.file record/test.pickle` |
+| Synthetische Demo-Aufnahme | `uv run python scripts/make_synthetic_recording.py` → dann Replay mit `record/synthetic.pickle` |
+| Review (Onset/Offset, annehmen/ablehnen) | `uv run python -m posefighter.review [--participant P01] [--label punch] [--only-pending]` |
+| Manifest + Übersicht | `uv run python -m posefighter.dataset_index` |
+| Plots nach `reports/figures/` | `uv run python -m posefighter.visualization [--participant P01] [--status accepted]` |
+| Setup-Check | `uv run python scripts/check_setup.py --no-camera` · `--list-cameras` · `--snapshot` · `--benchmark` |
+| Tests / Lint | `uv run pytest` · `uv run ruff check .` · `uv run ruff format .` |
+
+Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_index 1`, `--camera.exposure -5`, `--pose.model lite|full|heavy`, `--pose.num_poses 2`, `--pose.roi_x 0.2 0.8`, `--locomotion.reference hip|shoulder`, `--locomotion.early_press true`, `--locomotion.enter_threshold 0.3`, `--engine.speed 4`, `--overlay.replay_realtime false`.
+
+## Tasten
+
+**SignalHub-Fenster** (Live, Aufnahme, Replay):
+
+| Taste | Funktion |
+|---|---|
+| Enter | Play/Pause |
+| Leertaste / + | Einzelschritt (pausiert) |
+| − | Schritt zurück (History, ca. 5 s) |
+| 1 – 5 | Geschwindigkeit (5 = Echtzeit, Standard) |
+| Esc | Beenden (Aufnahmen gehen nicht verloren) |
+
+Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein-/ausblenden (bleibt gespeichert). Menü **Canvas**: Fenster „Locomotion“ (Verlauf der Kopfneigung, beide Referenzen).
+
+**Review-Tool:**
+
+| Taste | Funktion |
+|---|---|
+| Leertaste | Play/Pause |
+| ← / → (a/d), A/D | Frame zurück/vor, 10 Frames |
+| [ / ] oder i / o | Onset / Offset auf aktuellen Frame |
+| Enter / y | annehmen (ohne gesetzte Werte: automatische) → nächster |
+| x | ablehnen → nächster |
+| n / p | nächster / vorheriger Clip bzw. Cue |
+| u | automatische Werte übernehmen |
+| q / Esc | speichern und beenden |
+
+## Spielfläche und Kamera
+
+- Laptop-Kamera auf **Brusthöhe**, Person **2,5–3,5 m** entfernt, **ganzer Körper von Kopf bis Fuß im Bild** (das HUD warnt „FÜSSE NICHT IM BILD“).
+- Mitte der Spielfläche (ca. 2 × 2 m) am Boden markieren; die Person steht zum Laufen in der Mitte und neigt nur den Kopf.
+- Helles, gleichmäßiges Licht von vorne. Bei wenig Licht senkt die Auto-Belichtung die Bildrate (gemessen 16,7 statt 30 FPS) – dann mehr Licht oder `--camera.exposure -5`.
+- Zuschauer seitlich ausblenden: `--pose.roi_x 0.2 0.8` (nur der mittlere Bildstreifen wird ausgewertet).
+- Laufen: Kopf kurz zur Seite neigen und zurück = ein Schritt (Klick), geneigt halten = laufen. Nach dem Betreten 2 s ruhig und gerade stehen (Kalibrierung, auch automatisch nach Besucherwechsel).
+
+## Aufbau
+
+```
+main.py                 SignalHub-Einstieg (--app live|collect, --mode none|record|replay)
+config.yml              zentrale Konfiguration (alles dokumentiert)
+protocols/              Aufnahmeprotokolle: basis (Einzelclips), sequenz (Cues), frei (Negativdaten)
+posefighter/core/       framework-freie Kernlogik: Kamera, Pose, Personenauswahl, Filter,
+                        Normalisierung, Kalibrierung, Laufsteuerung, Protokolle, Clips, Segmentierung
+posefighter/modules/    dünne SignalHub-Module (Kamera, Pose, Preprocessor, Laufen, Aufnahme, Overlay)
+posefighter/review.py   Review-Tool · dataset_index.py · visualization.py
+scripts/                Modelle laden, Setup-Check/Benchmark, synthetische Aufnahme
+data/                   raw/ (Rohdaten, nicht im Repo), manifest.csv, annotations.csv, participants.csv
+docs/                   entscheidungen.md, datenformat.md, aufnahmeanleitung.md
+```
+
+Mehr: `docs/datenformat.md` (Dateiformat), `docs/aufnahmeanleitung.md` (Ablauf mit Probanden), `docs/entscheidungen.md` (Entscheidungsprotokoll).
