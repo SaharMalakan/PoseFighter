@@ -3,7 +3,8 @@
 Aufrufe:
     uv run python scripts/check_setup.py --no-camera        # Importe, Versionen, Modelle, Rechte
     uv run python scripts/check_setup.py --list-cameras     # Indizes 0..5 (DSHOW), Auflösung, FPS
-    uv run python scripts/check_setup.py --snapshot         # debug/snapshot.png
+    uv run python scripts/check_setup.py --snapshot         # debug/snapshot.png mit Skelett
+    uv run python scripts/check_setup.py --benchmark [--frames 200] [--static bild.png]
 """
 
 from __future__ import annotations
@@ -226,37 +227,152 @@ def run_list_cameras(max_index: int, backend: str) -> int:
 
 
 def run_snapshot(out: Path, warmup_s: float) -> int:
-    """Speichert ein gespiegeltes Kamerabild mit Statuszeile nach ``out``."""
+    """Gespiegeltes Kamerabild mit Skelett und Statuszeile nach ``out`` (zum Selbstansehen)."""
     import time
 
     import cv2
 
     from posefighter.core.camera import Camera, CameraConfig
+    from posefighter.core.drawing import CvCanvas, draw_skeleton
+    from posefighter.core.person_select import PersonSelector, PersonSelectorConfig
+    from posefighter.core.pose_estimator import PoseEstimator, PoseEstimatorConfig, classify_status
 
     cfg = load_config()
     cam_cfg = CameraConfig.from_dict(cfg.get("camera"))
     mirror = bool(cfg.get("camera", {}).get("mirror", True))
-    frame = None
+    min_vis = float(cfg.get("preprocessing", {}).get("min_visibility", 0.5))
+    estimator = PoseEstimator(
+        PoseEstimatorConfig.from_dict(cfg.get("pose")),
+        PersonSelector(PersonSelectorConfig.from_dict(cfg.get("person"))),
+    )
+    frame, pose = None, None
     with Camera(cam_cfg) as cam:
         t0 = time.perf_counter()
-        while time.perf_counter() - t0 < warmup_s or frame is None:  # Belichtung einschwingen
-            frame = cam.read(1.0) or frame
-            if frame is None and time.perf_counter() - t0 > warmup_s + 3:
+        # Belichtung einschwingen lassen und das Pose-Tracking „anlaufen“ lassen
+        while time.perf_counter() - t0 < warmup_s or frame is None:
+            new = cam.read(1.0)
+            if new is not None:
+                frame = new
+                pose = estimator.process(frame.image, frame.ts_ns, frame.idx)
+            elif time.perf_counter() - t0 > warmup_s + 3:
                 print("FEHLER: Kamera liefert keine Bilder")
                 return 1
         info = cam.info
-    image = frame.image
-    view = cv2.flip(image, 1) if mirror else image.copy()
+    estimator.close()
+
+    status, missing = classify_status(pose, min_vis)
+    view = cv2.flip(frame.image, 1) if mirror else frame.image.copy()
     h, w = view.shape[:2]
-    status = (
-        f"{w}x{h} {info.fourcc if info else '?'}  gespiegelt={mirror}  "
-        f"{time.strftime('%Y-%m-%d %H:%M:%S')}"
+    if pose.valid:
+        draw_skeleton(CvCanvas(view), pose.lm_img, (w, h), mirror, min_vis)
+    body = {
+        "ok": "ganzer Körper im Bild",
+        "partial": f"NICHT ganz im Bild (fehlt: {', '.join(missing)})",
+        "none": "KEINE Person erkannt",
+    }[status]
+    fourcc = info.fourcc if info else "?"
+    status_line = (
+        f"{body} | Personen {pose.num_poses} | Inferenz {pose.inference_ms:.0f} ms | "
+        f"{w}x{h} {fourcc} | gespiegelt={mirror} | {time.strftime('%H:%M:%S')}"
     )
     cv2.rectangle(view, (0, h - 40), (w, h), (0, 0, 0), -1)
-    cv2.putText(view, status, (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    cv2.putText(view, status_line, (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), view)
-    print(f"Snapshot gespeichert: {out}  ({status})")
+    print(f"Snapshot gespeichert: {out}\n  {status_line}")
+    return 0
+
+
+# --------------------------------------------------------------------------------------
+# --benchmark
+# --------------------------------------------------------------------------------------
+
+
+def run_benchmark(frames: int, models: list[str], static: Path | None) -> int:
+    """Headless: Kamera + Pose je Modell; Mittelwert/p95 von Intervall, Inferenz, Latenz."""
+    import time
+
+    import cv2
+
+    from posefighter.core.camera import Camera, CameraConfig, Frame
+    from posefighter.core.person_select import PersonSelector, PersonSelectorConfig
+    from posefighter.core.pose_estimator import PoseEstimator, PoseEstimatorConfig
+    from posefighter.core.timing import RollingStats
+
+    cfg = load_config()
+    cam = None
+    still = None
+    if static is not None:
+        still = cv2.imread(str(static))
+        if still is None:
+            print(f"FEHLER: Bild {static} nicht lesbar")
+            return 1
+        source = f"Standbild {static.name} {still.shape[1]}x{still.shape[0]}"
+    else:
+        cam = Camera(CameraConfig.from_dict(cfg.get("camera")))
+        info = cam.open()
+        source = f"Kamera {info.actual_size[0]}x{info.actual_size[1]} {info.fourcc}"
+    num_poses = cfg["pose"]["num_poses"]
+    print(f"Benchmark: {frames} Bilder pro Modell, Quelle: {source}, num_poses={num_poses}")
+
+    def next_frame(i: int) -> Frame | None:
+        if still is not None:
+            return Frame(still, time.perf_counter_ns(), i)
+        return cam.read(1.0)
+
+    rows = []
+    try:
+        for model in models:
+            est = PoseEstimator(
+                PoseEstimatorConfig.from_dict({**cfg["pose"], "model": model}),
+                PersonSelector(PersonSelectorConfig.from_dict(cfg.get("person"))),
+            )
+            for i in range(20):  # Aufwärmen
+                f = next_frame(i)
+                if f is not None:
+                    est.process(f.image, f.ts_ns, f.idx)
+            interval, inference, latency = (
+                RollingStats(frames),
+                RollingStats(frames),
+                RollingStats(frames),
+            )
+            n, valid, prev_ts = 0, 0, None
+            t_start = time.perf_counter()
+            for i in range(frames):
+                f = next_frame(1000 + i)
+                if f is None:
+                    continue
+                pose = est.process(f.image, f.ts_ns, f.idx)
+                done = time.perf_counter_ns()
+                latency.add((done - f.ts_ns) / 1e6)
+                inference.add(pose.inference_ms)
+                if prev_ts is not None and still is None:
+                    interval.add((f.ts_ns - prev_ts) / 1e6)
+                prev_ts = f.ts_ns
+                n += 1
+                valid += int(pose.valid)
+            fps = n / (time.perf_counter() - t_start)
+            est.close()
+            rows.append((model, fps, interval, inference, latency, valid / max(n, 1)))
+    finally:
+        if cam is not None:
+            cam.close()
+
+    print(
+        f"\n{'Modell':<7} {'FPS':>6} | {'Intervall ms':>15} | {'Inferenz ms':>15} | "
+        f"{'Latenz ms':>15} | Person"
+    )
+    print(f"{'':<7} {'':>6} | {'mean    p95':>15} | {'mean    p95':>15} | {'mean    p95':>15} |")
+    print("-" * 78)
+    for model, fps, itv, inf, lat, det in rows:
+        print(
+            f"{model:<7} {fps:6.1f} | {itv.mean:7.1f} {itv.p95:7.1f} | "
+            f"{inf.mean:7.1f} {inf.p95:7.1f} | {lat.mean:7.1f} {lat.p95:7.1f} | {100 * det:5.0f} %"
+        )
+    print(
+        "\nLatenz = Capture-Zeitstempel (nach read()) bis Pose fertig. Intervall = Abstand der "
+        "Kamerabilder\n(begrenzt die FPS, wenn die Kamera langsamer als die Inferenz ist)."
+    )
     return 0
 
 
@@ -272,7 +388,11 @@ def main() -> int:
     parser.add_argument("--backend", default="dshow", help="Backend für --list-cameras")
     parser.add_argument("--snapshot", action="store_true", help="debug/snapshot.png speichern")
     parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "debug" / "snapshot.png")
-    parser.add_argument("--warmup", type=float, default=1.5, help="Sekunden Einschwingzeit")
+    parser.add_argument("--warmup", type=float, default=2.0, help="Sekunden Einschwingzeit")
+    parser.add_argument("--benchmark", action="store_true", help="Kamera + Pose je Modell messen")
+    parser.add_argument("--frames", type=int, default=200, help="Bilder pro Modell (--benchmark)")
+    parser.add_argument("--models", default="lite,full,heavy", help="Modelle für --benchmark")
+    parser.add_argument("--static", type=Path, help="Standbild statt Kamera (reine Inferenz)")
     args = parser.parse_args()
 
     if args.no_camera:
@@ -281,6 +401,8 @@ def main() -> int:
         return run_list_cameras(args.max_index, args.backend)
     if args.snapshot:
         return run_snapshot(args.out, args.warmup)
+    if args.benchmark:
+        return run_benchmark(args.frames, args.models.split(","), args.static)
     parser.print_help()
     return 0
 

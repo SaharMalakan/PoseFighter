@@ -24,6 +24,7 @@ camera:
   exposure: null              # null = Auto-Belichtung; z. B. -5 = manuell (DSHOW, log2 s) für
                               # volle 30 FPS bei wenig Licht – Auto senkt dann die Bildrate
   mirror: true                # nur für Anzeige/Steuerung, NICHT für die Inferenz
+  test_image: null            # Pfad zu einem Standbild = Testquelle statt Kamera (fps 0 = max. Tempo)
   threaded: true              # Capture-Thread, immer das neueste Bild
   frame_timeout_ms: 100       # step() wartet so lange auf ein neues Bild
   lost_after_s: 1.0           # so lange ohne Bild -> camera_ok = false
@@ -33,7 +34,9 @@ pose:
   model: full                 # lite | full | heavy
   model_dir: models
   inference_width: 640        # Bild vor der Inferenz herunterskalieren (Landmarks sind normiert)
-  num_poses: 2                # >1, damit Zuschauer im Hintergrund aussortiert werden können
+  num_poses: 1                # 2 = Detektor läuft in JEDEM Bild (+15 ms, full nur ~20 FPS), siehe
+                              # docs/entscheidungen.md; Zuschauer stattdessen per roi_x ausblenden
+  roi_x: [0.0, 1.0]           # Spielflächen-Streifen (ungespiegelt, normiert), z. B. [0.2, 0.8] auf der KI-Con
   min_pose_detection_confidence: 0.5
   min_pose_presence_confidence: 0.5
   min_tracking_confidence: 0.5

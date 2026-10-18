@@ -23,6 +23,7 @@ from SignalHub import ConfigParser, Engine
 from posefighter.config import load_config
 from posefighter.modules.camera_module import CameraModule
 from posefighter.modules.overlay import Overlay
+from posefighter.modules.pose_detector import PoseDetector
 from posefighter.paths import PROJECT_ROOT
 
 log = logging.getLogger("posefighter")
@@ -56,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--camera.exposure", type=float)
     p.add_argument("--camera.mirror", type=str2bool)
     p.add_argument("--camera.threaded", type=str2bool)
+    p.add_argument("--camera.test_image", help="Standbild statt Kamera (Tests ohne Person)")
+    p.add_argument("--pose.model", choices=["lite", "full", "heavy"])
+    p.add_argument("--pose.num_poses", type=int)
+    p.add_argument("--pose.inference_width", type=int)
+    p.add_argument("--pose.roi_x", type=float, nargs=2, metavar=("X0", "X1"))
     p.add_argument("--perf.log")
     return p
 
@@ -79,11 +85,16 @@ def resolve_config(parser: argparse.ArgumentParser) -> dict[str, Any]:
 
 
 def build_modules(cfg: dict[str, Any], config_parser: ConfigParser) -> list:
-    """Modulreihenfolge je nach ``app`` und ``mode`` (siehe README)."""
+    """Modulreihenfolge je nach ``app`` und ``mode`` (siehe README).
+
+    Im Replay fehlt das ``CameraModule``; der ``PoseDetector`` bleibt in der Liste, weil
+    SignalHub ihn durch ``Replay`` ersetzt (sein ``start()`` – Modell laden – entfällt dann).
+    """
     mode = cfg.get("mode", "none")
     modules: list = [config_parser]
     if mode != "replay":
         modules.append(CameraModule())
+    modules.append(PoseDetector())
     modules.append(Overlay())
     return modules
 

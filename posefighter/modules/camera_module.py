@@ -8,7 +8,7 @@ import time
 from SignalHub import Module
 
 from posefighter.config import cfg_get
-from posefighter.core.camera import Camera, CameraConfig
+from posefighter.core.camera import Camera, CameraConfig, ImageCamera
 
 log = logging.getLogger(__name__)
 
@@ -38,11 +38,11 @@ class CameraModule(Module):
             },
             name="Camera Module",
         )
-        self.camera: Camera | None = None
+        self.camera: Camera | ImageCamera | None = None
 
     def start(self, data: dict) -> dict:
         cfg = CameraConfig.from_dict(cfg_get(data["config"], "camera", {}))
-        self.camera = Camera(cfg)
+        self.camera = ImageCamera(cfg) if cfg.test_image else Camera(cfg)
         info = self.camera.open(raise_on_fail=False)
         size = list(info.actual_size) if info else [cfg.width, cfg.height]
         return {
