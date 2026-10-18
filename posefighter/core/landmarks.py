@@ -144,13 +144,15 @@ EDGES: tuple[tuple[int, int], ...] = (
 
 
 def is_left(index: int) -> bool:
-    """``True`` für Landmarks der linken Körperseite (anatomisch)."""
-    return NAMES[index].startswith("left_")
+    """``True`` für Landmarks der linken Körperseite (anatomisch, z. B. auch ``mouth_left``)."""
+    name = NAMES[index]
+    return name.startswith("left_") or name.endswith("_left")
 
 
 def is_right(index: int) -> bool:
-    """``True`` für Landmarks der rechten Körperseite (anatomisch)."""
-    return NAMES[index].startswith("right_")
+    """``True`` für Landmarks der rechten Körperseite (anatomisch, z. B. auch ``mouth_right``)."""
+    name = NAMES[index]
+    return name.startswith("right_") or name.endswith("_right")
 
 
 def _mean_of(lm: np.ndarray, a: int, b: int) -> np.ndarray:

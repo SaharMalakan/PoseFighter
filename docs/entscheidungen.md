@@ -87,3 +87,43 @@ Quellcode gelesen (`engine.py`, `module.py`, `configparser.py`, `recorder.py`, `
 
 Idee war, nur **eine** Vollbildkopie pro Schritt im History-Puffer zu halten: Das Overlay gibt die View `frame[:, ::-1]` aus, erst der GALY-Blit kopiert. Gemessen (cProfile, 720p): Der Blit kopiert die View mit negativem Stride pixelweise und braucht **8,7 ms**; `cv2.flip` + Blit zusammen ~2,5 ms. Entscheidung: `cv2.flip`. Kosten: zweite Kopie im History-Puffer (150 × 2,7 MB ≈ 415 MB zusätzlich, bei 32 GB RAM unkritisch; bei Bedarf `engine.history` senken).
 Feste GUI-Kosten von SignalHub pro Bild (720p): Canvas-Reset ~1,8 ms, BGR→RGB + QImage/QPixmap ~5 ms.
+
+## 2026-10-18 – `pose.num_poses: 1` statt 2 (Leistung), Zuschauer per Spielflächen-Zuschnitt
+
+**Messung** (i5-10310U, 4 Kerne/8 Threads, Netzteil, Energieplan „Ausbalanciert“):
+- MediaPipe 1.1.1 rechnet **einkernig** (CPU-Zeit/Wanduhr ≈ 1,2). Die Tasks-/C-API bietet keinen Thread-Parameter (`MpBaseOptionsC` kennt nur Modellpfad/Delegate). Auf dem Desktop nutzt MediaPipe XNNPACK standardmäßig mit 1 Thread.
+- Mit `num_poses: 2` läuft der Personendetektor in **jedem** Bild (er sucht die zweite Person), sonst nur bei Tracking-Verlust.
+
+Komplette GUI-Pipeline (Testbild statt Kamera, also ohne Kamera-Limit):
+
+| Konfiguration | FPS | Latenz Capture→Overlay mean / p95 | Inferenz mean |
+|---|---|---|---|
+| full, num_poses 2 | **19,7** | 42,7 / 50,1 ms | 41,6 ms |
+| full, num_poses 1 | **29,9** | 29,0 / 32,7 ms | 27,7 ms |
+| lite, num_poses 1 | **41,0** | 18,1 / 22,0 ms | 17,1 ms |
+
+**Entscheidung:** Standard `num_poses: 1` – nur so erreicht `full` das Ziel ≥ 25 FPS. Die Vorgabe „> 1, damit Zuschauer aussortiert werden können“ wird anders erfüllt:
+1. **Spielflächen-Zuschnitt `pose.roi_x`** (z. B. `[0.2, 0.8]` auf der KI-Con): Inferenz nur auf dem Bildstreifen der Spielfläche; Landmarks werden aufs volle Bild zurückgerechnet. Zuschauer seitlich sind damit unsichtbar; nebenbei ist die Person im Detektor größer.
+2. Die `PersonSelector`-Logik bleibt aktiv: Springt die einzelne Pose plötzlich (> `max_jump` Rumpflängen), wird sie bis `max_lost_frames` verworfen.
+
+Zurückschalten jederzeit mit `--pose.num_poses 2`. **Offen für Teil 3:** Pose-Inferenz in einem eigenen Thread parallel zur Anzeige (Pipelining) würde den Durchsatz erhöhen, nicht aber die Latenz senken.
+Verworfen: `lite` als Standard (schneller, aber ungenauere Landmarks – für die Klassifikation ist `full` vorzuziehen); `heavy` (72 ms, < 15 FPS).
+
+## 2026-10-18 – Benchmark (scripts/check_setup.py --benchmark)
+
+Live-Kamera, 1280×720 MJPG, `num_poses: 1`, abends bei Raumlicht (Kamera zeigte zur Decke, keine Person):
+
+| Modell | FPS | Intervall mean/p95 | Inferenz mean/p95 | Latenz mean/p95 |
+|---|---|---|---|---|
+| lite | 16,6 | 60,0 / 66,5 ms | 22,8 / 37,6 ms | 23,9 / 38,7 ms |
+| full | 16,6 | 59,9 / 66,1 ms | 30,2 / 50,8 ms | 31,3 / 51,8 ms |
+| heavy | 11,6 | 86,6 / 175 ms | 72,5 / 162 ms | 87,9 / 183 ms |
+
+Die FPS sind hier durch die Belichtung begrenzt (16,6 FPS), nicht durch die Inferenz. Mit Person im Bild und gutem Licht neu messen.
+
+## 2026-10-18 – Kleinkram aus M2
+
+- **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.
+- Skelettfarben: anatomisch **rechts orange, links cyan**, Handgelenke mit „R“/„L“ beschriftet (für den Rechte-Hand-Test und spätere Kontrollen).
+- Zeichenroutinen liegen framework-frei in `core/drawing.py` (GALY-kompatible Methoden; `CvCanvas` zeichnet direkt per OpenCV für Snapshot und Review-Tool).
+- `camera.test_image`: Standbild als Testquelle (Integrationstests, Durchsatzmessung ohne Kamera); Beispielbild mit Person: `grace_hopper.jpg` aus den matplotlib-Beispieldaten.

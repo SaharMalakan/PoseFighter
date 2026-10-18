@@ -37,9 +37,10 @@ class CameraConfig:
     height: int = 720
     fps: int = 30
     mjpg: bool = True
-    exposure: float | None = (
-        None  # None = Auto-Belichtung; Zahl = manuell (DSHOW: log2 s, z. B. -5)
-    )
+    # None = Auto-Belichtung; Zahl = manuell (DSHOW: log2 Sekunden, z. B. -5)
+    exposure: float | None = None
+    # Testquelle statt Kamera: Standbild im Takt von fps (fps 0 = so schnell wie abgefragt)
+    test_image: str | None = None
     threaded: bool = True
     frame_timeout_ms: int = 100
     lost_after_s: float = 1.0
@@ -275,3 +276,63 @@ class Camera:
     def dropped(self) -> int:
         """Bilder, die erfasst, aber nie gelesen wurden (Pipeline langsamer als Kamera)."""
         return max(0, self.captured - self.consumed)
+
+
+class ImageCamera:
+    """Testquelle mit der Schnittstelle von :class:`Camera`: liefert ein Standbild wiederholt.
+
+    Für Tests und Durchsatzmessungen ohne Person vor der Kamera (``camera.test_image``).
+    ``fps > 0`` taktet wie eine Kamera, ``fps = 0`` liefert so schnell wie abgefragt.
+    """
+
+    def __init__(self, cfg: CameraConfig, image: np.ndarray | None = None) -> None:
+        self.cfg = cfg
+        if image is None:
+            from posefighter.paths import resolve_path
+
+            image = cv2.imread(str(resolve_path(cfg.test_image)))
+            if image is None:
+                raise CameraError(f"Testbild {cfg.test_image} nicht lesbar")
+        self.image = image
+        h, w = image.shape[:2]
+        self.info = CameraInfo(-1, "image", (w, h), float(cfg.fps), (w, h), float(cfg.fps), "STILL")
+        self.capture_interval_ms = RollingStats(120)
+        self.captured = self.consumed = 0
+        self._next_ns = 0
+        self._last_ns = 0
+
+    def open(self, raise_on_fail: bool = True) -> CameraInfo:
+        return self.info
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> ImageCamera:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    @property
+    def ok(self) -> bool:
+        return True
+
+    @property
+    def dropped(self) -> int:
+        return 0
+
+    def read(self, timeout_s: float | None = None) -> Frame:
+        if self.cfg.fps > 0:
+            period = int(1e9 / self.cfg.fps)
+            now = time.perf_counter_ns()
+            if self._next_ns > now:
+                time.sleep((self._next_ns - now) / 1e9)
+            self._next_ns = max(self._next_ns, now) + period
+        ts = time.perf_counter_ns()
+        if self._last_ns:
+            self.capture_interval_ms.add((ts - self._last_ns) / 1e6)
+        self._last_ns = ts
+        frame = Frame(image=self.image, ts_ns=ts, idx=self.captured)
+        self.captured += 1
+        self.consumed += 1
+        return frame
