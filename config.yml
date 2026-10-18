@@ -58,7 +58,9 @@ preprocessing:
 calibration:                  # gemeinsam für Preprocessor (L0, Standhöhe) und Locomotion (Baseline)
   seconds: 2.0                # so lange ruhig und gerade stehen
   recalibrate_after_absence_s: 3.0   # Besucherwechsel auf der KI-Con
-  max_velocity: 0.6           # Hüftgeschwindigkeit in Rumpflängen/s, darüber zählt der Frame nicht
+  max_velocity: 1.5           # grobe Bewegung (Hüfte, Rumpflängen/s pro Bild) → Neustart
+  max_drift: 0.2              # Ruhe: Hüfte bleibt innerhalb von 0,2 Rumpflängen
+  max_head_spread: 0.08       # Kopf ruhig: Streuung (MAD) des Kopfversatzes in Rumpflängen
 
 locomotion:
   mode: head_lean             # head_lean | off
