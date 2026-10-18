@@ -28,8 +28,16 @@ from posefighter.core.drawing import (
 )
 from posefighter.core.timing import FpsMeter, RollingStats, StageTimer
 from posefighter.modules.galy_ext import GALYX
+from posefighter.modules.overlay_widgets import (
+    LocoGraph,
+    draw_head_reference,
+    draw_lean_arrows,
+    draw_lean_bar,
+)
 
 log = logging.getLogger(__name__)
+
+ARROWS = {-1: "←", 0: "●", 1: "→"}
 
 
 def fmt(value: float | None, spec: str = ".0f", unit: str = "") -> str:
@@ -55,21 +63,28 @@ class Overlay(Module):
                 "pose_info",
                 "features",
                 "calibration",
+                "locomotion",
             ],
             outputSchema={"type": "object", "properties": {"display": {}}},
             name="Overlay",
         )
         self.fps = FpsMeter(60)
         self.latency = RollingStats(120)
+        self.decision_latency = RollingStats(300)
         self.loop = RollingStats(120)
         self.stages = StageTimer(120)
+        self.graph = LocoGraph()
         self._last_step_ns = 0
         self._last_ts = None
         self._title_set = False
+        self._flash_dir = 0
+        self._flash_until = 0
+        self._replay_anchor: tuple[float, float] | None = None
 
     # ------------------------------------------------------------------ SignalHub
 
     def start(self, data: dict) -> dict:
+        self.graph = LocoGraph(float(cfg_get(data["config"], "overlay.graph_seconds", 5.0)))
         return {}
 
     def step(self, data: dict) -> dict:
@@ -94,20 +109,57 @@ class Overlay(Module):
             g.blit("display", (0, 0))
 
         self._update_timing(data, now)
+        loco = data.get("locomotion") or {}
+        lm_disp = None
 
         g.layer("skeleton")
         if pose is not None and pose.get("valid"):
             min_vis = float(cfg_get(cfg, "preprocessing.min_visibility", 0.5))
-            draw_skeleton(
-                g, self._display_landmarks(pose, data.get("features")), size, mirror, min_vis
-            )
+            lm_disp = self._display_landmarks(pose, data.get("features"))
+            draw_skeleton(g, lm_disp, size, mirror, min_vis)
+
+        g.layer("locomotion")
+        if loco and cfg_get(cfg, "locomotion.mode", "head_lean") != "off":
+            if loco.get("event") == "tap" and loco.get("new"):
+                self._flash_dir = int(loco.get("move_tap", 0))
+                self._flash_until = now + 300_000_000  # 0,3 s aufblitzen
+            flash = self._flash_dir if now < self._flash_until else 0
+            if lm_disp is not None and loco.get("state") != "calibrating":
+                draw_head_reference(g, lm_disp, loco, size, mirror, loco.get("reference", "hip"))
+            if loco.get("state") != "calibrating":
+                draw_lean_arrows(g, loco, size, flash)
+                draw_lean_bar(g, loco, size)
 
         g.layer("hud")
         self._draw_hud(g, data, size)
         self._draw_calibration(g, data.get("calibration"), data.get("pose_status"), size)
 
+        g.layer("debug")
+        self._draw_debug(g, data.get("features"), size)
+
+        if loco:
+            self.graph.add(loco)
+            self.graph.draw(g, loco)
+
         out["galy"] = g
+        self._pace_replay(cfg, pose)
         return out
+
+    def _pace_replay(self, cfg: dict, pose: dict | None) -> None:
+        """Im Replay mit Originaltempo abspielen (sonst so schnell wie der Timer erlaubt)."""
+        if cfg_get(cfg, "mode") != "replay" or not cfg_get(cfg, "overlay.replay_realtime", True):
+            return
+        if not pose or not pose.get("ts_ns"):
+            return
+        t_rec, t_wall = pose["ts_ns"] / 1e9, time.perf_counter()
+        if self._replay_anchor is None:
+            self._replay_anchor = (t_rec, t_wall)
+            return
+        delay = (self._replay_anchor[1] + t_rec - self._replay_anchor[0]) - t_wall
+        if delay > 0:
+            time.sleep(min(delay, 0.25))
+        elif delay < -0.5:  # pausiert oder zu langsam → neu synchronisieren
+            self._replay_anchor = (t_rec, t_wall)
 
     @staticmethod
     def _display_landmarks(pose: dict, features: dict | None) -> np.ndarray:
@@ -166,12 +218,20 @@ class Overlay(Module):
         if "inference_ms" in info:
             self.stages.add("inference", info["inference_ms"])
             self.stages.add("pose", info["stage_ms"])
+        feats = data.get("features") or {}
+        if "stage_ms" in feats:
+            self.stages.add("preprocess", feats["stage_ms"])
+        loco = data.get("locomotion") or {}
+        if loco.get("new") and loco.get("ts_ns") == ts:
+            self.stages.add("locomotion", loco.get("stage_ms", np.nan))
+            if cfg_get(data["config"], "mode") != "replay":
+                self.decision_latency.add(loco.get("latency_ms", np.nan))
 
     def _draw_hud(self, g: GALYX, data: dict, size: tuple[int, int]) -> None:
         h = size[1]
         s = h / 720.0
-        scale = 0.75 * s
-        line_h = int(34 * s)
+        scale = 0.68 * s
+        line_h = int(31 * s)
         info = data.get("camera_info") or {}
         perf = data.get("camera_perf") or {}
         pose_info = data.get("pose_info") or {}
@@ -193,20 +253,20 @@ class Overlay(Module):
                 f"Pose {pose_info.get('model', '?')}   Inferenz {fmt(inf.mean)} ms "
                 f"(p95 {fmt(inf.p95)})   Status {status}   Personen {pose_info.get('num_poses', 0)}"
             )
-        feats = data.get("features") or {}
-        if feats.get("valid"):
-            vel = feats["root_vel"]
+        loco = data.get("locomotion") or {}
+        if loco.get("state"):
+            lat = self.decision_latency
+            mode = "early" if loco.get("early_press") else "Klick/Halten"
+            arrow = ARROWS.get(int(loco.get("move_hold", 0)), "")
             lines.append(
-                f"L0 {feats['scale']:.3f} ({feats['torso_len_px']:.0f} px)  Höhe "
-                f"{feats['root_height']:+.2f}  v_y {vel[1]:+.1f}  Kopf H "
-                f"{feats['head_offset_hip']:+.2f} S {feats['head_offset_shoulder']:+.2f}  "
-                f"Knöchel {fmt(feats['ankle_lift'], '.2f')}"
-                + ("" if feats["calibrated"] else "  (vorl.)")
+                f"Laufen ({loco.get('reference', '?')}, {mode}): {loco['state'].upper()} {arrow}"
+                f"   d {fmt(loco.get('offset'), '+.2f')}   Capture→Entscheidung "
+                f"{fmt(lat.mean)} ms (p95 {fmt(lat.p95)})"
             )
-        panel_w = int(700 * s)
-        g.rectangle((0, 0), (panel_w, int(12 * s + line_h * len(lines))), BLACK, -1, alpha=0.45)
+        panel_w = max(text_size(line, scale, 2)[0] for line in lines) + int(24 * s)
+        g.rectangle((0, 0), (panel_w, int(12 * s + line_h * len(lines))), BLACK, -1, alpha=0.5)
         for i, line in enumerate(lines):
-            draw_text(g, line, (int(12 * s), int(line_h * (i + 1) - 6 * s)), scale, WHITE, 2)
+            draw_text(g, line, (int(12 * s), int(line_h * (i + 1) - 6 * s)), scale, WHITE, 2, False)
 
         row = 0
         if data.get("camera_ok") is False:
@@ -228,6 +288,27 @@ class Overlay(Module):
                     YELLOW,
                     2,
                 )
+
+    @staticmethod
+    def _draw_debug(g: GALYX, feats: dict | None, size: tuple[int, int]) -> None:
+        """Merkmale des Preprocessors (oben rechts, Layer „debug“ im Menü abschaltbar)."""
+        if not feats or not feats.get("valid"):
+            return
+        w, h = size
+        s = h / 720.0
+        vel = feats["root_vel"]
+        lines = [
+            f"L0 {feats['scale']:.3f} ({feats['torso_len_px']:.0f} px)"
+            + ("" if feats["calibrated"] else " vorl."),
+            f"Höhe {feats['root_height']:+.2f}   v_y {vel[1]:+.1f}",
+            f"Kopf H {feats['head_offset_hip']:+.2f}   S {feats['head_offset_shoulder']:+.2f}",
+            f"Knöchel {fmt(feats['ankle_lift'], '.2f')}   "
+            f"Rumpf {'aufrecht' if feats['upright'] else 'geneigt'}",
+        ]
+        x0, line_h = w - 330 * s, 28 * s
+        g.rectangle((x0, 0), (w, 12 * s + line_h * len(lines)), BLACK, -1, alpha=0.45)
+        for i, line in enumerate(lines):
+            draw_text(g, line, (x0 + 10 * s, line_h * (i + 1) - 4 * s), 0.6 * s, WHITE, 1, False)
 
     @staticmethod
     def _draw_calibration(

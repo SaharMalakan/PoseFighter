@@ -131,6 +131,24 @@ Die FPS sind hier durch die Belichtung begrenzt (16,6 FPS), nicht durch die Infe
 - **One-Euro** (`preprocessing.one_euro`) nur für die Anzeige (`features.lm_smooth`); gespeichert werden Rohdaten, die Merkmale sind ungefiltert.
 - **Synthetische Aufnahme** `scripts/make_synthetic_recording.py` (Posen aus `core/synthetic.py`): 20 s Stehen/Neigen/Schlag/Sprung/Tritt/Abwesenheit als `poseDetector`-Pickle. Damit lassen sich Replay, Kalibrierung und Laufsteuerung ohne Kamera Ende-zu-Ende prüfen.
 
+## 2026-10-19 – Laufsteuerung (M4): Präzisierungen der Vorgabe
+
+Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). Wo die Vorgabe offen war:
+- **Laufendes PENDING wird beim Gating abgebrochen** (Ereignis `cancel`, kein Klick, kein Halten). Vorgabe: „keine neuen PENDING-Zustände“. Grund: Ein Tritt kippt den Oberkörper oft *bevor* der Knöchel hoch genug ist; ohne Abbruch würde aus dem schon gestarteten PENDING nach 0,3 s ein HOLD. Ein laufendes HOLD endet weiterhin normal durch Rückkehr.
+- **Nachlaufzeit der Sperre** `gate.release_s` (0,25 s): Nach Landung/Tritt schwingt der Kopf nach; ohne Nachlauf gäbe es Fehlklicks.
+- **Direkter Wechsel über die Mitte** aus PENDING: Der alte, kurze Neiger zählt als Klick (der Kopf ist ja zurückgekommen), danach startet PENDING in die neue Richtung. Aus HOLD: nur Ende des Haltens, kein Klick.
+- **Entprellung** `min_tap_gap_s` misst ab dem letzten *ausgelösten* Klick.
+- **Baseline-Nachführung** nur im Zustand NEUTRAL, zusätzlich nur bei |d| < `exit_threshold` und ohne Sperre – sonst würde eine leichte, gehaltene Neigung unter der Eintrittsschwelle langsam „wegkalibriert“. EMA zeitnormiert (FPS-unabhängig).
+- **`early_press`:** `move_hold` sofort beim Übergang nach PENDING; Rückkehr vor `hold_after_s` lässt frühestens nach `tap_press_ms` los. `move_tap` ist in diesem Modus immer 0 (der Druck selbst ist der Klick), das Ereignis `tap` wird aber für Statistik/HUD weiter gemeldet.
+- **Beide Referenzen vergleichbar:** Das Modul führt einen zweiten Automaten für die jeweils andere Referenz als „Schatten“ (Felder `*_alt`), der Debug-Canvas zeigt beide Verläufe mit Schwellen, Zustandsbändern und Klickmarken. Gesteuert wird nur mit `locomotion.reference`.
+- **Gating-Signale ungeglättet:** `ankle_lift` und die vertikale Hüftgeschwindigkeit kommen roh aus dem Preprocessor; die Schwelle 1,5 Rumpflängen/s liegt weit über dem Zittern (≈ 0,3).
+- **Latenz Capture→Entscheidung** wird im Modul gemessen (`latency_ms`) und im HUD als Mittel/p95 gezeigt (Ziel p95 ≤ 60 ms).
+- **Anzeige:** Neigungsbalken unten (±enter gelb, ±exit weiß, Marker in Zustandsfarbe), großer Pfeil ← ● → (gefüllt bei HOLD, 0,3 s Aufblitzen bei Klick), Lot von der Referenz zur Kopfmitte am Skelett. Nebencanvas „Locomotion“ 720×720 (quadratisch wegen des SignalHub-Bugs).
+- **Replay im Originaltempo:** Das Overlay taktet anhand der aufgezeichneten Zeitstempel (`overlay.replay_realtime`, abschaltbar); die Berechnung selbst hängt nur an den Zeitstempeln und ist damit im Replay identisch.
+- **Text in OpenCV 5:** `thickness` 1 = normal, ≥ 2 = fett (gleich breit) – Konturen über dickere Striche verrutschen. Text steht auf halbtransparenten Panels oder bekommt einen Schlagschatten.
+
+**Vormerken für Teil 3:** In Street Fighter bedeutet „vom Gegner weg halten“ Blocken. Das Steuerungsmodul braucht dafür die Blickrichtung (`facing`) der Spielfigur, um `move_hold` in „vor/zurück“ zu übersetzen.
+
 ## 2026-10-18 – Kleinkram aus M2
 
 - **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.

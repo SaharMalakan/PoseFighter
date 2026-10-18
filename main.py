@@ -22,6 +22,7 @@ from SignalHub import ConfigParser, Engine
 
 from posefighter.config import load_config
 from posefighter.modules.camera_module import CameraModule
+from posefighter.modules.locomotion import LocomotionModule
 from posefighter.modules.overlay import Overlay
 from posefighter.modules.pose_detector import PoseDetector
 from posefighter.modules.preprocessor import Preprocessor
@@ -63,6 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pose.num_poses", type=int)
     p.add_argument("--pose.inference_width", type=int)
     p.add_argument("--pose.roi_x", type=float, nargs=2, metavar=("X0", "X1"))
+    p.add_argument("--locomotion.mode", choices=["head_lean", "off"])
+    p.add_argument("--locomotion.reference", choices=["hip", "shoulder"])
+    p.add_argument("--locomotion.early_press", type=str2bool)
+    p.add_argument("--locomotion.enter_threshold", type=float)
+    p.add_argument("--locomotion.exit_threshold", type=float)
+    p.add_argument("--locomotion.hold_after_s", type=float)
+    p.add_argument("--locomotion.invert", type=str2bool)
+    p.add_argument("--overlay.replay_realtime", type=str2bool)
     p.add_argument("--perf.log")
     return p
 
@@ -97,6 +106,7 @@ def build_modules(cfg: dict[str, Any], config_parser: ConfigParser) -> list:
         modules.append(CameraModule())
     modules.append(PoseDetector())
     modules.append(Preprocessor())
+    modules.append(LocomotionModule())
     modules.append(Overlay())
     return modules
 
