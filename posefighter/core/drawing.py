@@ -65,9 +65,16 @@ def text_size(text: str, scale: float, thickness: int) -> tuple[int, int]:
 
 
 def draw_text(canvas, text: str, org, scale: float, color=WHITE, thickness: int = 2, outline=True):
-    """Text mit dunkler Kontur, damit er über jedem Kamerabild lesbar bleibt."""
+    """Text mit Schlagschatten, damit er über jedem Kamerabild lesbar bleibt.
+
+    OpenCV 5 rendert mit einer TrueType-Schrift: ``thickness`` 1 = normal, ≥ 2 = fett (alle
+    fetten Stufen gleich breit). Eine Kontur über größere ``thickness`` verrutscht daher;
+    stattdessen eine um ~2 px versetzte schwarze Kopie in gleicher Stärke.
+    """
     if outline:
-        canvas.putText(text, org, FONT, scale, BLACK, thickness + 4, lineType=cv2.LINE_AA)
+        off = max(1.0, 2.0 * scale)
+        shadow = (float(org[0]) + off, float(org[1]) + off)
+        canvas.putText(text, shadow, FONT, scale, BLACK, thickness, lineType=cv2.LINE_AA)
     canvas.putText(text, org, FONT, scale, color, thickness, lineType=cv2.LINE_AA)
 
 
