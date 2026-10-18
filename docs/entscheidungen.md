@@ -121,6 +121,16 @@ Live-Kamera, 1280×720 MJPG, `num_poses: 1`, abends bei Raumlicht (Kamera zeigte
 
 Die FPS sind hier durch die Belichtung begrenzt (16,6 FPS), nicht durch die Inferenz. Mit Person im Bild und gutem Licht neu messen.
 
+## 2026-10-19 – Vorverarbeitung (M3)
+
+- **Kalibrierung als eigenes Kernmodul `core/calibration.py`** (Dateiplan sah sie in `locomotion.py` vor): L0 und Standhöhe braucht der Preprocessor, die Kopf-Baseline die Laufsteuerung. Der Preprocessor besitzt den `Calibrator` und gibt das Signal `calibration` aus; die Laufsteuerung liest es. Die Konfiguration steht deshalb im eigenen Abschnitt `calibration:` (statt `locomotion.calibration_seconds`/`recalibrate_after_absence_s`).
+- **Ruhe-Kriterium der Kalibrierung:** Die Bild-zu-Bild-Hüftgeschwindigkeit ist durch Landmark-Zittern stark verrauscht (σ ≈ 0,002 → Spitzen > 0,6 Rumpflängen/s); ein synthetischer Test mit realistischem Zittern kalibrierte damit nie. Jetzt zweistufig: grobe Bewegung `max_velocity` (1,5 Rumpflängen/s pro Bild) bricht ab, Ruhe wird über die Drift der Hüfte gegenüber dem Median der Sammlung geprüft (`max_drift` 0,2 Rumpflängen), Kopf ruhig über die MAD des Kopfversatzes (`max_head_spread`). Für die L0-Nachführung („ruhig“) wird die Geschwindigkeit geglättet (EMA).
+- **Achsen der Merkmale:** `joints_norm` hüftzentriert in Rumpflängen, **y nach oben positiv** (Plots lesen sich natürlich: Sprung = nach oben), x in Richtung des ungespiegelten Bildes (anatomisch konsistent). `root_height` positiv = höher, `root_vel` y positiv = nach oben. `head_offset` in Anzeige-Orientierung (positiv = Kopf im gespiegelten Bild rechts). Details in `docs/datenformat.md`.
+- **Rumpfskala L0** aus der Kalibrierung, danach EMA (`scale_ema_alpha` pro Bild bei 30 FPS, auf den echten Bildabstand umgerechnet) nur bei aufrechtem Oberkörper (Neigung < `upright_tolerance`), ruhiger Hüfte und |L/L0 − 1| < `upright_tolerance`; die Standhöhe der Hüfte wird unter denselben Bedingungen nachgeführt (Abstand zur Kamera kann sich ändern). Vor der Kalibrierung: vorläufige Skala = aktuelle Rumpflänge (Flag `calibrated: false`).
+- **Streaming = Offline:** `FeatureExtractor` (live) und `normalize_sequence` (offline, Teil 2) liefern für dieselben Eingaben dieselben Werte (Test). Root-Geschwindigkeit in beiden kausal (Rückwärtsdifferenz).
+- **One-Euro** (`preprocessing.one_euro`) nur für die Anzeige (`features.lm_smooth`); gespeichert werden Rohdaten, die Merkmale sind ungefiltert.
+- **Synthetische Aufnahme** `scripts/make_synthetic_recording.py` (Posen aus `core/synthetic.py`): 20 s Stehen/Neigen/Schlag/Sprung/Tritt/Abwesenheit als `poseDetector`-Pickle. Damit lassen sich Replay, Kalibrierung und Laufsteuerung ohne Kamera Ende-zu-Ende prüfen.
+
 ## 2026-10-18 – Kleinkram aus M2
 
 - **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.

@@ -24,6 +24,7 @@ from posefighter.config import load_config
 from posefighter.modules.camera_module import CameraModule
 from posefighter.modules.overlay import Overlay
 from posefighter.modules.pose_detector import PoseDetector
+from posefighter.modules.preprocessor import Preprocessor
 from posefighter.paths import PROJECT_ROOT
 
 log = logging.getLogger("posefighter")
@@ -95,6 +96,7 @@ def build_modules(cfg: dict[str, Any], config_parser: ConfigParser) -> list:
     if mode != "replay":
         modules.append(CameraModule())
     modules.append(PoseDetector())
+    modules.append(Preprocessor())
     modules.append(Overlay())
     return modules
 

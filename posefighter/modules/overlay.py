@@ -53,6 +53,8 @@ class Overlay(Module):
                 "pose",
                 "pose_status",
                 "pose_info",
+                "features",
+                "calibration",
             ],
             outputSchema={"type": "object", "properties": {"display": {}}},
             name="Overlay",
@@ -96,12 +98,26 @@ class Overlay(Module):
         g.layer("skeleton")
         if pose is not None and pose.get("valid"):
             min_vis = float(cfg_get(cfg, "preprocessing.min_visibility", 0.5))
-            draw_skeleton(g, pose["lm_img"], size, mirror, min_vis)
+            draw_skeleton(
+                g, self._display_landmarks(pose, data.get("features")), size, mirror, min_vis
+            )
 
         g.layer("hud")
         self._draw_hud(g, data, size)
+        self._draw_calibration(g, data.get("calibration"), data.get("pose_status"), size)
 
         out["galy"] = g
+        return out
+
+    @staticmethod
+    def _display_landmarks(pose: dict, features: dict | None) -> np.ndarray:
+        """Geglättete Landmarks (One-Euro, nur Anzeige) mit den Visibility-Werten der Rohpose."""
+        lm = pose["lm_img"]
+        smooth = (features or {}).get("lm_smooth")
+        if smooth is None or features.get("ts_ns") != pose.get("ts_ns"):
+            return lm
+        out = np.array(lm, copy=True)
+        out[:, :2] = smooth
         return out
 
     def stop(self, data: dict) -> dict:
@@ -177,6 +193,16 @@ class Overlay(Module):
                 f"Pose {pose_info.get('model', '?')}   Inferenz {fmt(inf.mean)} ms "
                 f"(p95 {fmt(inf.p95)})   Status {status}   Personen {pose_info.get('num_poses', 0)}"
             )
+        feats = data.get("features") or {}
+        if feats.get("valid"):
+            vel = feats["root_vel"]
+            lines.append(
+                f"L0 {feats['scale']:.3f} ({feats['torso_len_px']:.0f} px)  Höhe "
+                f"{feats['root_height']:+.2f}  v_y {vel[1]:+.1f}  Kopf H "
+                f"{feats['head_offset_hip']:+.2f} S {feats['head_offset_shoulder']:+.2f}  "
+                f"Knöchel {fmt(feats['ankle_lift'], '.2f')}"
+                + ("" if feats["calibrated"] else "  (vorl.)")
+            )
         panel_w = int(700 * s)
         g.rectangle((0, 0), (panel_w, int(12 * s + line_h * len(lines))), BLACK, -1, alpha=0.45)
         for i, line in enumerate(lines):
@@ -202,6 +228,26 @@ class Overlay(Module):
                     YELLOW,
                     2,
                 )
+
+    @staticmethod
+    def _draw_calibration(
+        g: GALYX, cal: dict | None, pose_status: str | None, size: tuple[int, int]
+    ) -> None:
+        """Kalibrier-Hinweis mit Fortschrittsbalken, solange nicht kalibriert."""
+        if not cal or cal.get("state") == "done" or pose_status == "none":
+            return
+        w, h = size
+        s = h / 720.0
+        x0, x1 = w * 0.2, w * 0.8
+        y0, y1 = h - 150 * s, h - 40 * s
+        g.rectangle((x0, y0), (x1, y1), BLACK, -1, alpha=0.55)
+        draw_text_centered(g, "KALIBRIERUNG", w / 2, y0 + 34 * s, 0.9 * s, YELLOW, 2)
+        draw_text_centered(g, cal.get("message", ""), w / 2, y0 + 70 * s, 0.8 * s, WHITE, 2)
+        bx0, bx1, by0, by1 = x0 + 20 * s, x1 - 20 * s, y1 - 26 * s, y1 - 12 * s
+        g.rectangle((bx0, by0), (bx1, by1), (90, 90, 90), -1)
+        prog = float(cal.get("progress", 0.0))
+        if prog > 0:
+            g.rectangle((bx0, by0), (bx0 + (bx1 - bx0) * prog, by1), (80, 220, 80), -1)
 
     @staticmethod
     def _warning(g: GALYX, text: str, size: tuple[int, int], row: int = 0) -> None:
