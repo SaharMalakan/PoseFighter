@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from posefighter.core.pose_estimator import PoseFrame, classify_status
-from posefighter.core.synthetic import DEMO_SEGMENTS, frames
+from posefighter.core.synthetic import DEMO_SEGMENTS, Segment, frames
 from posefighter.paths import PROJECT_ROOT
 
 # Recorder/Replay speichern unter camelCase(camelCase("Pose Detector")) = "posedetector"
@@ -26,10 +26,10 @@ LEDGER_KEY = "posedetector"
 SIZE = (1280, 720)
 
 
-def build(fps: float = 30.0, t0_ns: int = 10**12) -> list[dict]:
+def build(segments: list[Segment], fps: float = 30.0, t0_ns: int = 10**12) -> list[dict]:
     entries = [{"pose": None, "pose_status": "none", "pose_info": {"model": "synthetic"}}]
     dt = int(1e9 / fps)
-    for i, (kind, lm) in enumerate(frames(DEMO_SEGMENTS, fps)):
+    for i, (kind, lm) in enumerate(frames(segments, fps)):
         ts = t0_ns + i * dt
         if lm is None:
             pose = PoseFrame.invalid(ts, i, SIZE)
@@ -57,8 +57,15 @@ def build(fps: float = 30.0, t0_ns: int = 10**12) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "record" / "synthetic.pickle")
+    parser.add_argument(
+        "--stand",
+        type=float,
+        default=0.0,
+        help="statt des Demo-Ablaufs N Sekunden ruhig stehen (z. B. für --app collect)",
+    )
     args = parser.parse_args()
-    entries = build()
+    segments = [Segment("stand", args.stand)] if args.stand > 0 else DEMO_SEGMENTS
+    entries = build(segments)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("wb") as f:
         pickle.dump({LEDGER_KEY: entries}, f)

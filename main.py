@@ -22,6 +22,7 @@ from SignalHub import ConfigParser, Engine
 
 from posefighter.config import load_config
 from posefighter.modules.camera_module import CameraModule
+from posefighter.modules.data_collector import DataCollector
 from posefighter.modules.locomotion import LocomotionModule
 from posefighter.modules.overlay import Overlay
 from posefighter.modules.pose_detector import PoseDetector
@@ -72,6 +73,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--locomotion.hold_after_s", type=float)
     p.add_argument("--locomotion.invert", type=str2bool)
     p.add_argument("--overlay.replay_realtime", type=str2bool)
+    p.add_argument("--collect.participant", help="pseudonyme ID, z. B. P01")
+    p.add_argument("--collect.protocol", help="z. B. protocols/basis.yml")
+    p.add_argument("--collect.notes", help='z. B. "Raum A, Tageslicht, Hoodie, 3 m"')
+    p.add_argument("--collect.reps_override", type=int, help="Wiederholungen pro Klasse (Test)")
+    p.add_argument("--collect.beep", type=str2bool)
+    p.add_argument("--collect.out_dir")
+    p.add_argument("--collect.participants_file")
     p.add_argument("--perf.log")
     return p
 
@@ -107,6 +115,8 @@ def build_modules(cfg: dict[str, Any], config_parser: ConfigParser) -> list:
     modules.append(PoseDetector())
     modules.append(Preprocessor())
     modules.append(LocomotionModule())
+    if cfg.get("app") == "collect":
+        modules.append(DataCollector())
     modules.append(Overlay())
     return modules
 
