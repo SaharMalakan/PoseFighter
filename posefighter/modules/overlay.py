@@ -30,6 +30,7 @@ from posefighter.core.timing import FpsMeter, RollingStats, StageTimer
 from posefighter.modules.galy_ext import GALYX
 from posefighter.modules.overlay_widgets import (
     LocoGraph,
+    draw_collector,
     draw_head_reference,
     draw_lean_arrows,
     draw_lean_bar,
@@ -64,6 +65,7 @@ class Overlay(Module):
                 "features",
                 "calibration",
                 "locomotion",
+                "collector",
             ],
             outputSchema={"type": "object", "properties": {"display": {}}},
             name="Overlay",
@@ -136,6 +138,11 @@ class Overlay(Module):
 
         g.layer("debug")
         self._draw_debug(g, data.get("features"), size)
+
+        collector = data.get("collector")
+        if collector:
+            g.layer("collector")
+            draw_collector(g, collector, size)
 
         if loco:
             self.graph.add(loco)

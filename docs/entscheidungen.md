@@ -149,6 +149,20 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 
 **Vormerken für Teil 3:** In Street Fighter bedeutet „vom Gegner weg halten“ Blocken. Das Steuerungsmodul braucht dafür die Blickrichtung (`facing`) der Spielfigur, um `move_hold` in „vor/zurück“ zu übersetzen.
 
+## 2026-10-19 – Datenaufnahme (M5)
+
+- **Aufnahmelogik framework-frei in `core/collector.py`**, das SignalHub-Modul `DataCollector` ist eine dünne Hülle. Grund: Eine komplette Sitzung (Speichern, Verwerfen, Wiederholen, Sequenz, Frei) lässt sich so per pytest mit synthetischen Posen prüfen – ohne Kamera und Qt.
+- **Qualitätsprüfung verschärft:** Neben der mittleren Visibility der KEY_JOINTS (Vorgabe, wird gespeichert) muss jede Gruppe – Füße, Hände, Rumpf – im Mittel ≥ `min_key_visibility` sein. Grund (Test gefunden): Abgeschnittene Füße (6 × 0,95 und 2 × 0,1) ergeben im Mittel 0,74 und wären durchgerutscht. Die Ablehnungsgründe sind für Probanden formuliert („Füße nicht im Bild“).
+- **Bild verlassen:** Im Clip-Modus erst nach `leave_after_s` (0,5 s) ohne Person – einzelne Aussetzer verwerfen keinen Clip. Sequenz: bisherige Daten werden als `auto_rejected` gespeichert (Grund „Person hat das Bild verlassen“) und die Sequenz neu eingereiht (max. `max_retries`). Frei-Modus: kein Abbruch – kurz aus dem Bild gehen gehört dazu („Zur Seite gehen“); dort gilt nur die grobe Prüfung `valid_ratio ≥ 0,5`.
+- **Wiederholungen** abgelehnter Clips kommen sofort als nächster Clip (die Person kann das Problem direkt beheben), jeweils mit neuer Dateinummer und `retry` in den Metadaten.
+- **Pause (`break_every`)** endet nach `break_s` oder vorzeitig (frühestens nach `break_resume_min_s`), wenn die Person 2 s ruhig in der Mitte steht (Hüfte im Mittelstreifen, Bewegung < 4 % der Bildgröße).
+- **session.json** wird nach jedem Clip aktualisiert (Absturzsicherheit) und in `stop()` abgeschlossen (`ended_at`, `aborted`). Ohne gespeicherten Clip entsteht kein Session-Ordner.
+- **participants.csv:** Neue pseudonyme IDs werden automatisch angelegt (Händigkeit/Größe leer → von Hand ergänzen).
+- **manifest.csv** liegt neben dem Rohdatenordner (`data/raw` → `data/manifest.csv`), auch bei abweichendem `collect.out_dir`.
+- **Zusätzliche Metadaten** (über die Vorgabe hinaus): `retry`, `instruction`, `duration_recorded_s`, `frame_idx_range`, `calibration` (L0, Standhöhe, Baselines – damit Teil 2 die Live-Merkmale exakt reproduzieren kann), Sichtbarkeit je Gruppe in `quality`, `python_version`.
+- **Anzeigenamen** je Klasse/Variante in `config.yml` (`display.variants_by_label`, z. B. „SCHLAG – rechte Hand“), damit neue Labels ohne Codeänderung lesbar angezeigt werden.
+- **Töne:** Countdown-Ticks 600 Hz, GO/Cue 1000 Hz, Frei-Anweisung 800 Hz, Ende 3 × 1200 Hz (jeweils in eigenem Thread).
+
 ## 2026-10-18 – Kleinkram aus M2
 
 - **OpenCV 5 rendert `putText` mit einer eingebauten TrueType-Schrift und kann UTF-8** (Umlaute, ß, „–“, „±“ getestet). HUD-Texte und Cues stehen daher in korrektem Deutsch.

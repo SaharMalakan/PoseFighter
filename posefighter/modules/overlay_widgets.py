@@ -121,6 +121,128 @@ def draw_head_reference(
 
 
 # ------------------------------------------------------------------------------------------
+# Main-Canvas: Cues der Datenaufnahme
+# ------------------------------------------------------------------------------------------
+
+RED = (40, 40, 230)
+
+
+def _panel_text(g, lines, cx: float, y: float, s: float) -> None:
+    """Mehrere zentrierte Zeilen ``(text, scale, color, thickness)`` auf einem Panel."""
+    from posefighter.core.drawing import text_size
+
+    sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
+    width = max(w for w, _ in sizes) + 60 * s
+    height = sum(h for _, h in sizes) + (len(lines) + 1) * 22 * s
+    g.rectangle((cx - width / 2, y), (cx + width / 2, y + height), BLACK, -1, alpha=0.6)
+    yy = y + 22 * s
+    for (text, sc, color, th), (_, h) in zip(lines, sizes, strict=True):
+        yy += h
+        draw_text_centered(g, text, cx, yy, sc * s, color, th)
+        yy += 22 * s
+
+
+def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
+    """Große, aus 3 m lesbare Cues: Klasse/Variante, Countdown, „LOS!“, Fortschritt, Meldungen."""
+    w, h = size
+    s = h / 720.0
+    cx = w / 2
+    state = col.get("state")
+
+    # Fortschritt oben mittig
+    total, done = int(col.get("total", 0)), int(col.get("done", 0))
+    if col.get("clip_text") and state != "done":
+        bar_w, top = 520 * s, 128 * s
+        g.rectangle(
+            (cx - bar_w / 2, top), (cx + bar_w / 2, top + 12 * s), (70, 70, 70), -1, alpha=0.8
+        )
+        if total:
+            g.rectangle(
+                (cx - bar_w / 2, top),
+                (cx - bar_w / 2 + bar_w * done / total, top + 12 * s),
+                GREEN,
+                -1,
+            )
+        draw_text_centered(g, col["clip_text"], cx, top - 8 * s, 0.55 * s, WHITE, 1)
+
+    title = col.get("title", "")
+    sub = col.get("subtitle", "")
+    head = f"{title} – {sub}" if sub else title
+    message = col.get("message", "")
+    msg_color = GREEN if col.get("message_ok", True) else ORANGE
+
+    if state == "calibrate":
+        return  # Kalibrier-Panel zeichnet das HUD
+    if state == "wait_ready":
+        lines = [("Bitte vollständig ins Bild stellen", 1.2, WHITE, 2)]
+        if message:
+            lines.insert(0, (message, 0.9, msg_color, 2))
+        if head:
+            lines.append((f"Als Nächstes: {head}", 0.9, YELLOW, 2))
+        _panel_text(g, lines, cx, h * 0.33, s)
+    elif state == "countdown":
+        lines = [(head, 2.0, YELLOW, 3)]
+        if col.get("instruction"):
+            lines.append((col["instruction"], 0.8, WHITE, 2))
+        lines.append((str(col.get("countdown", "")), 3.2, WHITE, 3))
+        _panel_text(g, lines, cx, h * 0.25, s)
+    elif state == "record":
+        g.circle((w - 60 * s, 170 * s), int(14 * s) + 1, RED, -1)
+        draw_text(g, "REC", (w - 140 * s, 180 * s), 0.8 * s, RED, 2)
+        prog = float(col.get("record_progress", 0.0))
+        g.rectangle((w * 0.2, h - 12 * s), (w * 0.2 + w * 0.6 * prog, h - 4 * s), RED, -1)
+        if col.get("go"):
+            _panel_text(g, [("LOS!", 4.0, GREEN, 4)], cx, h * 0.3, s)
+        elif col.get("armed"):
+            _panel_text(
+                g,
+                [(head, 1.4, YELLOW, 2), ("Bereit … still stehen", 0.9, WHITE, 2)],
+                cx,
+                h * 0.3,
+                s,
+            )
+        if col.get("cue"):
+            _panel_text(g, [(col["cue"], 2.4, YELLOW, 3)], cx, h * 0.3, s)
+        if col.get("prompt"):
+            _panel_text(
+                g,
+                [
+                    (col["prompt"], 1.8, YELLOW, 3),
+                    ("NICHT schlagen/treten/springen", 0.7, WHITE, 1),
+                ],
+                cx,
+                h * 0.3,
+                s,
+            )
+        if col.get("mode") != "clips":
+            draw_text_centered(
+                g, f"noch {col.get('remaining_s', 0):.0f} s", cx, h * 0.22, 0.9 * s, WHITE, 2
+            )
+        live = col.get("lean_live")
+        if live is not None and col.get("mode") == "clips":
+            text = f"Klicks erkannt: {live['taps']}   Halten: {live['hold_s']:.1f} s"
+            draw_text_centered(g, text, cx, h - 200 * s, 0.9 * s, YELLOW, 2)
+    elif state == "pause":
+        if message:
+            _panel_text(g, [(message, 1.4, msg_color, 3)], cx, h * 0.33, s)
+    elif state == "break":
+        remaining = col.get("break_remaining_s", 0.0)
+        _panel_text(
+            g,
+            [("PAUSE", 2.4, YELLOW, 3), (f"weiter in {remaining:.0f} s", 1.0, WHITE, 2),
+             ("oder ruhig in die Mitte stellen", 0.8, WHITE, 1)],
+            cx, h * 0.28, s,
+        )  # fmt: skip
+    elif state == "done":
+        lines = [
+            (t, 1.3 if i == 0 else 0.8, GREEN if i == 0 else WHITE, 2)
+            for i, t in enumerate(col.get("summary", []))
+        ]
+        lines.append(("Fenster mit Esc schließen", 0.7, GREY, 1))
+        _panel_text(g, lines, cx, h * 0.28, s)
+
+
+# ------------------------------------------------------------------------------------------
 # Nebencanvas „Locomotion“: Verlauf der letzten Sekunden
 # ------------------------------------------------------------------------------------------
 

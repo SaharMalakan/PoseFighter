@@ -87,6 +87,9 @@ display:                      # Anzeigenamen (HUD/Cues); fehlende Labels werden 
            block: BLOCK, special: SPEZIAL}
   variants: {left: links, right: rechts, left_tap: "links, kurz", right_tap: "rechts, kurz",
              left_hold: "links, halten", right_hold: "rechts, halten"}
+  variants_by_label:          # Varianten je Klasse (Vorrang vor variants)
+    punch: {left: linke Hand, right: rechte Hand}
+    kick: {left: linkes Bein, right: rechtes Bein}
 
 collect:
   participant: P00
@@ -97,6 +100,9 @@ collect:
   reps_override: null         # z. B. 2 für eine kurze Test-Session
   ready_s: 1.0                # so lange vollständig im Bild, bevor es losgeht
   done_hold_s: 5.0            # Zusammenfassung so lange zeigen, dann Engine beenden
+  leave_after_s: 0.5          # so lange keine Person = Bild verlassen → Pause, Clip verwerfen
+  go_show_s: 0.8              # „LOS!“ so lange anzeigen
+  break_resume_min_s: 5.0     # Pause frühestens dann vorzeitig beenden (ruhig in der Mitte stehen)
   min_valid_ratio: 0.9
   min_key_visibility: 0.5
   max_gap_ms: 200
