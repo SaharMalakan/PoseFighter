@@ -10,11 +10,11 @@ seed: 42
 defaults: {pre_roll_s: 1.0, duration_s: 2.5}
 classes:
   punch:  {reps: 16, variants: [left, right], instruction: "Kampfhaltung, schneller Schlag nach vorne, zurück in Grundstellung"}
-  kick:   {reps: 16, variants: [left, right], duration_s: 3.0, instruction: "Tritt nach vorne/seitlich, zurück in Grundstellung"}
+  kick:   {reps: 16, variants: [left, right], duration_s: 3.0, instruction: "Tritt nach vorne, zurück in Grundstellung"}
   jump:   {reps: 10, duration_s: 3.0, instruction: "Einmal hochspringen"}
   crouch: {reps: 10, duration_s: 3.0, instruction: "Schnell ducken, kurz halten, wieder hoch"}
   block:  {reps: 10, duration_s: 3.0, instruction: "Unterarme hoch vors Gesicht, kurz halten, lösen"}
-  lean:   {reps: 16, variants: [left_tap, right_tap, left_hold, right_hold], duration_s: 3.5,
-           instructions: {tap: "Kopf kurz zur Seite neigen und sofort zurück", hold: "Kopf zur Seite neigen, ca. 1,5 s halten, zurück"}}
+  lean:   {reps: 16, variants: [forward_tap, back_tap, forward_hold, back_hold], duration_s: 3.5,
+           instructions: {tap: "Oberkörper kurz lehnen und sofort zurück", hold: "Oberkörper lehnen, ca. 1,5 s halten, zurück"}}
   idle:   {reps: 8, duration_s: 4.0, instruction: "Locker in Kampfhaltung stehen, wippen, NICHT angreifen"}
   special: {reps: 0, instruction: "Beide Hände gleichzeitig nach vorne stoßen"}

@@ -66,19 +66,27 @@ X, Y, Z, VIS, PRES = 0, 1, 2, 3, 4
 
 # Teilmengen
 BODY: tuple[int, ...] = (NOSE, *range(11, 33))  # Gesichtspunkte 1..10 verworfen → 23 Gelenke
-HEAD: tuple[int, ...] = (NOSE, LEFT_EAR, RIGHT_EAR)
-KEY_JOINTS: tuple[int, ...] = (
-    LEFT_SHOULDER,
-    RIGHT_SHOULDER,
-    LEFT_HIP,
-    RIGHT_HIP,
-    LEFT_WRIST,
-    RIGHT_WRIST,
-    LEFT_ANKLE,
-    RIGHT_ANKLE,
-)
-FEET: tuple[int, ...] = (LEFT_ANKLE, RIGHT_ANKLE)
+# Kopfmitte = Mitte der Ohren. Die Nase wandert mit, wenn die Person den Kopf zum Bildschirm
+# dreht (Kamera seitlich), die Ohren kaum – sonst sähe ein Blick zum Bildschirm wie Lehnen aus.
+HEAD: tuple[int, ...] = (LEFT_EAR, RIGHT_EAR)
 JOINT_SETS: dict[str, tuple[int, ...]] = {"body": BODY, "all": tuple(range(NUM_LANDMARKS))}
+
+# Schlüsselgelenke als Links-rechts-Paare je Körperteil. Im Profil verdeckt der Körper die
+# abgewandte Seite – ein Paar zählt als sichtbar, wenn eine der beiden Seiten sichtbar ist.
+KEY_PAIRS: dict[str, tuple[tuple[int, int], ...]] = {
+    "feet": ((LEFT_ANKLE, RIGHT_ANKLE),),
+    "hands": ((LEFT_WRIST, RIGHT_WRIST),),
+    "torso": ((LEFT_SHOULDER, RIGHT_SHOULDER), (LEFT_HIP, RIGHT_HIP)),
+}
+
+# Punktpaare (vorne, hinten) für die Blickrichtung im Profil: Nase vor den Ohren, Zehen vor
+# der Ferse (siehe normalization.facing_score).
+FACING_PAIRS: tuple[tuple[int, int], ...] = (
+    (NOSE, LEFT_EAR),
+    (NOSE, RIGHT_EAR),
+    (LEFT_FOOT, LEFT_HEEL),
+    (RIGHT_FOOT, RIGHT_HEEL),
+)
 
 # Links-rechts-Paare (für Spiegel-Augmentation in Teil 2)
 LEFT_RIGHT_PAIRS: tuple[tuple[int, int], ...] = (
@@ -169,13 +177,19 @@ def shoulder_mid(lm: np.ndarray) -> np.ndarray:
     return _mean_of(lm, LEFT_SHOULDER, RIGHT_SHOULDER)
 
 
+def pair_visibility(lm: np.ndarray, pairs: Sequence[tuple[int, int]]) -> np.ndarray:
+    """Visibility der jeweils besser sichtbaren Seite ``[..., P]`` (NaN zählt als 0)."""
+    vis = np.nan_to_num(np.asarray(lm)[..., VIS], nan=0.0)
+    return np.stack([np.maximum(vis[..., a], vis[..., b]) for a, b in pairs], axis=-1)
+
+
 def head_center(
     lm: np.ndarray, points: Sequence[int] = HEAD, min_visibility: float = 0.0
 ) -> np.ndarray:
-    """Kopfmitte als nach Visibility gewichtetes Mittel von Nase und Ohren. Form ``[..., 2]``.
+    """Kopfmitte als nach Visibility gewichtetes Mittel der Ohren. Form ``[..., 2]``.
 
-    Die Gewichtung hält den Punkt stabil, wenn sich der Kopf leicht dreht und ein Ohr
-    verdeckt wird. Ohne Visibility-Spalte (``C < 4``) wird ungewichtet gemittelt.
+    Die Gewichtung zieht den Punkt zum sichtbaren Ohr, wenn das abgewandte Ohr verdeckt ist
+    (Profil). Ohne Visibility-Spalte (``C < 4``) wird ungewichtet gemittelt.
     Sind alle Punkte unsichtbar oder NaN, ist das Ergebnis NaN.
     """
     idx = list(points)

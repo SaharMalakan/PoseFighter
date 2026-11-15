@@ -55,8 +55,6 @@ class SegmentationConfig:
     search_before_cue_s: float = 0.3
     merge_gap_s: dict[str, float] = field(default_factory=lambda: {"default": 0.5})
     baseline_window_s: float = 1.0  # Sequenz: Ruhe vor dem Cue als Baseline
-    reference: str = "hip"  # für "head"
-    mirror: bool = True
 
     @classmethod
     def from_config(cls, cfg: dict[str, Any] | None) -> SegmentationConfig:
@@ -74,8 +72,6 @@ class SegmentationConfig:
             search_before_cue_s=float(seg.get("search_before_cue_s", 0.3)),
             merge_gap_s={k: float(v) for k, v in merge.items()},
             baseline_window_s=float(seg.get("baseline_window_s", 1.0)),
-            reference=str((cfg.get("locomotion") or {}).get("reference", "hip")),
-            mirror=bool((cfg.get("camera") or {}).get("mirror", True)),
         )
 
     def joints_for(self, label: str) -> list[int | str]:
@@ -130,10 +126,10 @@ def motion_energy(
     joints: list[int | str],
     scale: float,
     smooth_frames: int = 3,
-    reference: str = "hip",
-    mirror: bool = True,
 ) -> np.ndarray:
-    """Energie ``[T]`` in Rumpflängen/s (NaN-sicher; ungültige Frames ergeben 0)."""
+    """Energie ``[T]`` in Rumpflängen/s (NaN-sicher; ungültige Frames ergeben 0).
+
+    Nur Beträge von Geschwindigkeiten – unabhängig von der Blickrichtung."""
     t_s = np.asarray(t_ms, np.float64) / 1000.0
     lm = np.asarray(lm_img, np.float64)
     parts: list[np.ndarray] = []
@@ -146,7 +142,7 @@ def motion_energy(
         if "root" in joints:
             parts.append(np.linalg.norm(root_velocity(lm, t_s, image_size, scale), axis=-1))
         if "head" in joints:
-            off = head_offset(lm, image_size, scale, reference, mirror)[:, None]
+            off = head_offset(lm, image_size, scale)[:, None]
             parts.append(_speed(off, t_s))
         if not parts:
             return np.zeros(len(lm))
@@ -251,8 +247,6 @@ def segment_window(
         cfg.joints_for(win.label),
         clip_scale(clip),
         cfg.smooth_frames,
-        cfg.reference,
-        cfg.mirror,
     )
     if win.label == "idle" or clip.meta.get("mode") == "free" or win.cue_frame < 0:
         return energy, None

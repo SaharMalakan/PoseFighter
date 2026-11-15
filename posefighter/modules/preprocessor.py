@@ -31,7 +31,9 @@ class Preprocessor(Module):
 
     def start(self, data: dict) -> dict:
         cfg = data["config"]
-        self.extractor = FeatureExtractor(FeatureConfig.from_config(cfg))
+        self.extractor = FeatureExtractor(
+            FeatureConfig.from_dict(cfg_get(cfg, "preprocessing", {}))
+        )
         self.calibrator = Calibrator(CalibrationConfig.from_dict(cfg_get(cfg, "calibration", {})))
         return {"features": None, "calibration": self.calibrator.status()}
 

@@ -15,7 +15,7 @@ data/
 ```
 
 - `session_id` = `YYYYMMDD-HHMMSS_<protocol>`, z. B. `20261019-143005_basis`
-- `clip_id` = `<participant>_<session_id>_<idx:04d>_<label>[_<variant>]`, z. B. `P01_20261019-143005_basis_0007_lean_left_tap`. `idx` zählt die Dateien der Session (Wiederholungen bekommen eine neue Nummer).
+- `clip_id` = `<participant>_<session_id>_<idx:04d>_<label>[_<variant>]`, z. B. `P01_20261019-143005_basis_0007_lean_forward_tap`. `idx` zählt die Dateien der Session (Wiederholungen bekommen eine neue Nummer).
 
 ## NPZ-Datei
 
@@ -29,7 +29,7 @@ Laden mit `np.load(path, allow_pickle=False)` oder `posefighter.core.clip_io.loa
 | `valid` | `bool[T]` | Person erkannt; sonst sind `lm_img`/`lm_world` NaN |
 | `meta` | `str` (JSON) | Metadaten, siehe unten |
 
-Landmark-Indizes: MediaPipe Pose (0 Nase, 7/8 Ohren, 11/12 Schultern, 13/14 Ellbogen, 15/16 Handgelenke, 23/24 Hüften, 25/26 Knie, 27/28 Knöchel, 31/32 Fußspitzen; ungerade = links, gerade = rechts, **anatomisch** aus Sicht der Person). Namen, Kanten und Links-rechts-Paare: `posefighter/core/landmarks.py`.
+Landmark-Indizes: MediaPipe Pose (0 Nase, 7/8 Ohren, 11/12 Schultern, 13/14 Ellbogen, 15/16 Handgelenke, 23/24 Hüften, 25/26 Knie, 27/28 Knöchel, 29/30 Fersen, 31/32 Fußspitzen; ungerade = links, gerade = rechts, **anatomisch** aus Sicht der Person). Namen, Kanten und Links-rechts-Paare: `posefighter/core/landmarks.py`. Die Kamera steht seitlich (Profil): Die abgewandte Körperseite ist oft verdeckt (niedrige `visibility`), ihre Koordinaten sind von MediaPipe geschätzt.
 
 ### Metadaten (`meta`)
 
@@ -38,8 +38,8 @@ Landmark-Indizes: MediaPipe Pose (0 Nase, 7/8 Ohren, 11/12 Schultern, 13/14 Ellb
 | `schema_version` | 1 (wird beim Laden geprüft) |
 | `clip_id`, `participant`, `session_id`, `protocol`, `protocol_path` | Herkunft |
 | `mode` | `clip` (Einzelaktion), `sequence` (lange Aufnahme mit Cues), `free` (Negativdaten) |
-| `label`, `variant`, `rep`, `retry` | Klasse (`sequence` im Sequenz-Modus), Variante (z. B. `left`, `right_hold`), Wiederholung, Wiederholungsversuch nach Ablehnung |
-| `lean_dir`, `lean_type` | nur Neigen: `left`/`right`, `tap`/`hold` |
+| `label`, `variant`, `rep`, `retry` | Klasse (`sequence` im Sequenz-Modus), Variante (z. B. `left`, `back_hold`), Wiederholung, Wiederholungsversuch nach Ablehnung |
+| `lean_dir`, `lean_type` | nur Lehnen: `forward`/`back`, `tap`/`hold` |
 | `instruction` | gezeigte Anweisung |
 | `cue_frame`, `cue_t_ms` | Frame/Zeit des GO-Cues (Clip-Modus): davor Pre-Roll = Ruhe-Referenz |
 | `cues` | Sequenz: Liste `{frame_idx, t_ms, label, variant}` |
@@ -49,10 +49,10 @@ Landmark-Indizes: MediaPipe Pose (0 Nase, 7/8 Ohren, 11/12 Schultern, 13/14 Ellb
 | `mirrored_display` | Anzeige war gespiegelt (Daten sind immer ungespiegelt) |
 | `camera` | Index, Backend, angefragte und tatsächliche Auflösung/FPS, FourCC |
 | `pose_model`, `num_poses`, `mediapipe_version` | Pose-Modell |
-| `calibration` | Kalibrierung der Session: `torso_len` (L0), `hip_y` (Standhöhe), `head_baseline_hip/shoulder`, `count` |
-| `quality` | `valid_ratio`, `mean_key_visibility`, `max_gap_ms`, `feet_/hands_/torso_visibility` |
+| `calibration` | Kalibrierung der Session: `torso_len` (L0), `hip_y` (Standhöhe), `head_baseline` (Kopfversatz in der Kampfhaltung beim Kalibrieren, in Blickrichtung), `facing` (Blickrichtung beim Kalibrieren), `count` |
+| `quality` | `valid_ratio`, `mean_key_visibility`, `max_gap_ms`, `feet_/hands_/torso_visibility` – je Links-rechts-Paar zählt die besser sichtbare Seite |
 | `status`, `reject_reason` | `ok` oder `auto_rejected` (Grund, z. B. „Füße nicht im Bild“) |
-| `detected_taps`, `detected_hold_s` | Neigen/Sequenz: was die Laufsteuerung live erkannt hat (nach dem GO-Cue) |
+| `detected_taps`, `detected_hold_s` | Lehnen/Sequenz: was die Laufsteuerung live erkannt hat (nach dem GO-Cue) |
 | `frame_idx_range` | Kamera-Frame-Nummern (erster, letzter) |
 | `created_at`, `git_commit`, `python_version`, `notes` | Reproduzierbarkeit, Notizen der Aufnahmeleitung |
 
@@ -62,10 +62,12 @@ Die Merkmale werden **nicht** gespeichert, sondern mit `posefighter.core.normali
 
 - **Aspektkorrektur:** `x' = x · W/H`, `y' = y` (beide in Bildhöhen).
 - **Rumpflänge L:** Abstand Schultermitte–Hüftmitte (aspektkorrigiert). Skala `L0` aus `meta.calibration.torso_len`.
-- `joints_norm [T, J, 2]`: hüftzentriert, in Rumpflängen, **y nach oben positiv**, x in Richtung des ungespiegelten Bildes.
-- `root_vel [T, 2]`: Hüftgeschwindigkeit in Rumpflängen/s (kausal, y nach oben positiv).
+- **Körperframe:** x zeigt in **Blickrichtung** der Person (vorne positiv), y nach oben. Dieselbe Bewegung ergibt dieselben Werte, egal ob die Person im Bild nach links oder rechts schaut; die Spiegelung der Anzeige spielt keine Rolle.
+- `facing [T]`: Blickrichtung im ungespiegelten Bild (+1 = nach rechts, −1 = nach links), aus Nase vor Ohren und Zehen vor Ferse, mit Hysterese (`preprocessing.facing_threshold`) – wie live. Steht die Person nicht seitlich (Schulterbreite im Bild > `preprocessing.max_shoulder_width`), gilt die letzte eindeutige Richtung weiter.
+- `joints_norm [T, J, 2]`: hüftzentriert, in Rumpflängen, x = Bild-x · `facing`, **y nach oben positiv**.
+- `root_vel [T, 2]`: Hüftgeschwindigkeit in Rumpflängen/s (kausal, x vorwärts positiv, y nach oben positiv).
 - `root_height [T]`: Hüfthöhe relativ zur Standhöhe in Rumpflängen (positiv = Sprung, negativ = Ducken).
-- `head_offset_hip/shoulder [T]`: seitlicher Kopfversatz in Rumpflängen, **Anzeige-Orientierung** (positiv = Kopf im gespiegelten Bild rechts), ohne Baseline.
+- `head_offset [T]`: Kopfmitte (Ohren) minus Hüftmitte in Blickrichtung, in Rumpflängen (positiv = vorgelehnt), ohne Baseline.
 - `ankle_lift [T]`: Höhenunterschied der Knöchel in Rumpflängen.
 
 ```python

@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from posefighter.core.landmarks import FEET, KEY_JOINTS, LEFT_WRIST, RIGHT_WRIST, VIS
+from posefighter.core.landmarks import KEY_PAIRS, pair_visibility
 from posefighter.paths import PROJECT_ROOT
 
 SCHEMA_VERSION = 1
@@ -134,22 +134,23 @@ def n_frames(path: Path) -> int:
 
 def quality(clip: Clip, min_visibility: float = 0.5) -> dict[str, float]:
     """``valid_ratio``, ``mean_key_visibility`` (über gültige Frames), ``max_gap_ms`` und
-    die mittlere Visibility der Füße/Hände (für eine verständliche Ablehnungsbegründung)."""
+    die mittlere Visibility der Füße/Hände/Rumpf (für eine verständliche Ablehnungsbegründung).
+
+    Je Links-rechts-Paar zählt die besser sichtbare Seite (``KEY_PAIRS``) – im Profil ist die
+    abgewandte Seite verdeckt."""
     valid = np.asarray(clip.valid, bool)
-    vis = np.nan_to_num(np.asarray(clip.lm_img)[..., VIS], nan=0.0)
+    lm = np.asarray(clip.lm_img)[valid]
     t = np.asarray(clip.t_ms, np.float64)
 
-    def mean_vis(idx: tuple[int, ...]) -> float:
-        return float(vis[valid][:, list(idx)].mean()) if valid.any() else 0.0
+    def mean_vis(pairs) -> float:
+        return float(pair_visibility(lm, pairs).mean()) if valid.any() else 0.0
 
     gaps = np.diff(t) if len(t) > 1 else np.array([0.0])
     return {
         "valid_ratio": float(valid.mean()) if len(valid) else 0.0,
-        "mean_key_visibility": mean_vis(KEY_JOINTS),
+        "mean_key_visibility": mean_vis([p for pairs in KEY_PAIRS.values() for p in pairs]),
         "max_gap_ms": float(gaps.max()) if len(gaps) else 0.0,
-        "feet_visibility": mean_vis(FEET),
-        "hands_visibility": mean_vis((LEFT_WRIST, RIGHT_WRIST)),
-        "torso_visibility": mean_vis((11, 12, 23, 24)),
+        **{f"{part}_visibility": mean_vis(pairs) for part, pairs in KEY_PAIRS.items()},
     }
 
 
@@ -161,9 +162,9 @@ def check_quality(
 ) -> tuple[bool, str]:
     """``(ok, Grund)`` – der Grund ist für Probanden formuliert (HUD: „Wiederholen: …“).
 
-    Neben dem Mittel über alle KEY_JOINTS muss jede Gruppe (Füße, Hände, Rumpf) im Mittel
-    sichtbar sein – sonst verdeckt der Mittelwert z. B. abgeschnittene Füße (6 × 0,95 und
-    2 × 0,1 ergeben 0,74).
+    Neben dem Mittel über alle Schlüsselpaare muss jede Gruppe (Füße, Hände, Rumpf) im Mittel
+    sichtbar sein – sonst verdeckt der Mittelwert z. B. abgeschnittene Füße (3 × 0,95 und
+    1 × 0,1 ergeben 0,74).
     """
     if q["valid_ratio"] < min_valid_ratio:
         return False, f"Person zu oft nicht erkannt ({100 * q['valid_ratio']:.0f} %)"

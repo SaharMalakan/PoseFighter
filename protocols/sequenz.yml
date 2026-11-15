@@ -9,6 +9,6 @@ cue_show_s: 1.0              # so lange bleibt ein Cue groß sichtbar
 cue_variants:                # Varianten werden pro Cue zufällig gezogen
   punch: [left, right]
   kick: [left, right]
-  lean: [left_tap, right_tap, left_hold, right_hold]
+  lean: [forward_tap, back_tap, forward_hold, back_hold]
 seed: 7
-instruction: "Auf die Cues reagieren, dazwischen locker stehen oder zum Laufen den Kopf neigen"
+instruction: "Auf die Cues reagieren, dazwischen locker stehen oder zum Laufen vor-/zurücklehnen"

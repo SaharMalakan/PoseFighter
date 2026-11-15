@@ -20,16 +20,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
-from posefighter.core.landmarks import (
-    FEET,
-    KEY_JOINTS,
-    LEFT_SHOULDER,
-    LEFT_WRIST,
-    NUM_LANDMARKS,
-    RIGHT_SHOULDER,
-    RIGHT_WRIST,
-    VIS,
-)
+from posefighter.core.landmarks import KEY_PAIRS, NUM_LANDMARKS, pair_visibility
 from posefighter.core.person_select import PersonSelector
 from posefighter.paths import resolve_path
 
@@ -129,34 +120,29 @@ class PoseEstimatorConfig:
         return resolve_path(self.model_dir) / f"pose_landmarker_{self.model}.task"
 
 
-# Gruppen für die Statusmeldung "partial" (welcher Teil fehlt?)
-MISSING_GROUPS: dict[str, tuple[int, ...]] = {
-    "feet": FEET,
-    "hands": (LEFT_WRIST, RIGHT_WRIST),
-    "torso": (LEFT_SHOULDER, RIGHT_SHOULDER, 23, 24),
-}
-
-
-def joint_in_frame(lm_img: np.ndarray, min_visibility: float, margin: float = 0.0) -> np.ndarray:
-    """``bool[..., 33]``: Landmark sichtbar und innerhalb des Bildes."""
-    x, y, vis = lm_img[..., 0], lm_img[..., 1], np.nan_to_num(lm_img[..., VIS], nan=0.0)
-    inside = (x >= -margin) & (x <= 1 + margin) & (y >= -margin) & (y <= 1 + margin)
-    return inside & (vis >= min_visibility)
+def joint_in_frame(lm_img: np.ndarray, margin: float = 0.0) -> np.ndarray:
+    """``bool[..., 33]``: Landmark liegt innerhalb des Bildes."""
+    x, y = lm_img[..., 0], lm_img[..., 1]
+    return (x >= -margin) & (x <= 1 + margin) & (y >= -margin) & (y <= 1 + margin)
 
 
 def classify_status(pose: PoseFrame, min_visibility: float = 0.5) -> tuple[str, list[str]]:
-    """``("ok"|"partial"|"none", fehlende Gruppen)``.
+    """``("ok"|"partial"|"none", fehlende Körperteile aus KEY_PAIRS)``.
 
-    ``partial``: Eine der ``KEY_JOINTS`` (Schultern, Hüften, Handgelenke, Knöchel) ist
-    unsichtbar oder außerhalb des Bildes, z. B. Füße abgeschnitten.
+    ``partial``: Ein Paar der Schlüsselgelenke (Schultern, Hüften, Handgelenke, Knöchel) liegt
+    außerhalb des Bildes oder ist auf beiden Seiten unsichtbar, z. B. Füße abgeschnitten. Dass
+    im Profil die abgewandte Seite verdeckt ist, ist kein Fehler.
     """
     if not pose.valid:
         return "none", []
-    ok = joint_in_frame(pose.lm_img, min_visibility)
-    if ok[list(KEY_JOINTS)].all():
-        return "ok", []
-    missing = [name for name, idx in MISSING_GROUPS.items() if not ok[list(idx)].all()]
-    return "partial", missing
+    inside = joint_in_frame(pose.lm_img)
+    missing = [
+        part
+        for part, pairs in KEY_PAIRS.items()
+        if not all(inside[a] and inside[b] for a, b in pairs)
+        or (pair_visibility(pose.lm_img, pairs) < min_visibility).any()
+    ]
+    return ("partial", missing) if missing else ("ok", [])
 
 
 class PoseEstimator:

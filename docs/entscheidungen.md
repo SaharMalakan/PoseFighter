@@ -6,6 +6,8 @@ Format: Datum – Entscheidung – Begründung – verworfene Alternativen.
 
 ## 2026-10-18 – Laufen über seitliche Kopfneigung („Head Lean“) statt Hüftposition
 
+> **Ersetzt am 2026-10-25:** Kamera seitlich, Laufen vor/zurück per Vor-/Zurücklehnen (siehe dort). Die Gründe gegen das Laufen über die Hüftposition gelten weiter.
+
 **Abweichung vom Exposé** (dort: „Laufen aus der Hüftposition“). Vorgabe für Teil 1.
 
 **Entscheidung:** Laufen links/rechts wird regelbasiert über eine seitliche Kopfneigung gesteuert.
@@ -125,7 +127,7 @@ Die FPS sind hier durch die Belichtung begrenzt (16,6 FPS), nicht durch die Infe
 
 - **Kalibrierung als eigenes Kernmodul `core/calibration.py`** (Dateiplan sah sie in `locomotion.py` vor): L0 und Standhöhe braucht der Preprocessor, die Kopf-Baseline die Laufsteuerung. Der Preprocessor besitzt den `Calibrator` und gibt das Signal `calibration` aus; die Laufsteuerung liest es. Die Konfiguration steht deshalb im eigenen Abschnitt `calibration:` (statt `locomotion.calibration_seconds`/`recalibrate_after_absence_s`).
 - **Ruhe-Kriterium der Kalibrierung:** Die Bild-zu-Bild-Hüftgeschwindigkeit ist durch Landmark-Zittern stark verrauscht (σ ≈ 0,002 → Spitzen > 0,6 Rumpflängen/s); ein synthetischer Test mit realistischem Zittern kalibrierte damit nie. Jetzt zweistufig: grobe Bewegung `max_velocity` (1,5 Rumpflängen/s pro Bild) bricht ab, Ruhe wird über die Drift der Hüfte gegenüber dem Median der Sammlung geprüft (`max_drift` 0,2 Rumpflängen), Kopf ruhig über die MAD des Kopfversatzes (`max_head_spread`). Für die L0-Nachführung („ruhig“) wird die Geschwindigkeit geglättet (EMA).
-- **Achsen der Merkmale:** `joints_norm` hüftzentriert in Rumpflängen, **y nach oben positiv** (Plots lesen sich natürlich: Sprung = nach oben), x in Richtung des ungespiegelten Bildes (anatomisch konsistent). `root_height` positiv = höher, `root_vel` y positiv = nach oben. `head_offset` in Anzeige-Orientierung (positiv = Kopf im gespiegelten Bild rechts). Details in `docs/datenformat.md`.
+- **Achsen der Merkmale:** `joints_norm` hüftzentriert in Rumpflängen, **y nach oben positiv** (Plots lesen sich natürlich: Sprung = nach oben), x in Richtung des ungespiegelten Bildes (anatomisch konsistent). `root_height` positiv = höher, `root_vel` y positiv = nach oben. `head_offset` in Anzeige-Orientierung (positiv = Kopf im gespiegelten Bild rechts). Details in `docs/datenformat.md`. *Seit 2026-10-25: x in Blickrichtung (Körperframe), siehe dort.*
 - **Rumpfskala L0** aus der Kalibrierung, danach EMA (`scale_ema_alpha` pro Bild bei 30 FPS, auf den echten Bildabstand umgerechnet) nur bei aufrechtem Oberkörper (Neigung < `upright_tolerance`), ruhiger Hüfte und |L/L0 − 1| < `upright_tolerance`; die Standhöhe der Hüfte wird unter denselben Bedingungen nachgeführt (Abstand zur Kamera kann sich ändern). Vor der Kalibrierung: vorläufige Skala = aktuelle Rumpflänge (Flag `calibrated: false`).
 - **Streaming = Offline:** `FeatureExtractor` (live) und `normalize_sequence` (offline, Teil 2) liefern für dieselben Eingaben dieselben Werte (Test). Root-Geschwindigkeit in beiden kausal (Rückwärtsdifferenz).
 - **One-Euro** (`preprocessing.one_euro`) nur für die Anzeige (`features.lm_smooth`); gespeichert werden Rohdaten, die Merkmale sind ungefiltert.
@@ -140,19 +142,19 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 - **Entprellung** `min_tap_gap_s` misst ab dem letzten *ausgelösten* Klick.
 - **Baseline-Nachführung** nur im Zustand NEUTRAL, zusätzlich nur bei |d| < `exit_threshold` und ohne Sperre – sonst würde eine leichte, gehaltene Neigung unter der Eintrittsschwelle langsam „wegkalibriert“. EMA zeitnormiert (FPS-unabhängig).
 - **`early_press`:** `move_hold` sofort beim Übergang nach PENDING; Rückkehr vor `hold_after_s` lässt frühestens nach `tap_press_ms` los. `move_tap` ist in diesem Modus immer 0 (der Druck selbst ist der Klick), das Ereignis `tap` wird aber für Statistik/HUD weiter gemeldet.
-- **Beide Referenzen vergleichbar:** Das Modul führt einen zweiten Automaten für die jeweils andere Referenz als „Schatten“ (Felder `*_alt`), der Debug-Canvas zeigt beide Verläufe mit Schwellen, Zustandsbändern und Klickmarken. Gesteuert wird nur mit `locomotion.reference`.
+- **Beide Referenzen vergleichbar:** Das Modul führt einen zweiten Automaten für die jeweils andere Referenz als „Schatten“ (Felder `*_alt`), der Debug-Canvas zeigt beide Verläufe mit Schwellen, Zustandsbändern und Klickmarken. Gesteuert wird nur mit `locomotion.reference`. *Am 2026-10-25 entfernt (nur noch Referenz Hüfte).*
 - **Gating-Signale ungeglättet:** `ankle_lift` und die vertikale Hüftgeschwindigkeit kommen roh aus dem Preprocessor; die Schwelle 1,5 Rumpflängen/s liegt weit über dem Zittern (≈ 0,3).
 - **Latenz Capture→Entscheidung** wird im Modul gemessen (`latency_ms`) und im HUD als Mittel/p95 gezeigt (Ziel p95 ≤ 60 ms).
 - **Anzeige:** Neigungsbalken unten (±enter gelb, ±exit weiß, Marker in Zustandsfarbe), großer Pfeil ← ● → (gefüllt bei HOLD, 0,3 s Aufblitzen bei Klick), Lot von der Referenz zur Kopfmitte am Skelett. Nebencanvas „Locomotion“ 720×720 (quadratisch wegen des SignalHub-Bugs).
 - **Replay im Originaltempo:** Das Overlay taktet anhand der aufgezeichneten Zeitstempel (`overlay.replay_realtime`, abschaltbar); die Berechnung selbst hängt nur an den Zeitstempeln und ist damit im Replay identisch.
 - **Text in OpenCV 5:** `thickness` 1 = normal, ≥ 2 = fett (gleich breit) – Konturen über dickere Striche verrutschen. Text steht auf halbtransparenten Panels oder bekommt einen Schlagschatten.
 
-**Vormerken für Teil 3:** In Street Fighter bedeutet „vom Gegner weg halten“ Blocken. Das Steuerungsmodul braucht dafür die Blickrichtung (`facing`) der Spielfigur, um `move_hold` in „vor/zurück“ zu übersetzen.
+**Vormerken für Teil 3:** In Street Fighter bedeutet „vom Gegner weg halten“ Blocken. Das Steuerungsmodul braucht dafür die Blickrichtung (`facing`) der Spielfigur, um `move_hold` in „vor/zurück“ zu übersetzen. *Gelöst am 2026-10-25: Die Blickrichtung der Person ersetzt die der Figur (Spiegelprinzip).*
 
 ## 2026-10-19 – Datenaufnahme (M5)
 
 - **Aufnahmelogik framework-frei in `core/collector.py`**, das SignalHub-Modul `DataCollector` ist eine dünne Hülle. Grund: Eine komplette Sitzung (Speichern, Verwerfen, Wiederholen, Sequenz, Frei) lässt sich so per pytest mit synthetischen Posen prüfen – ohne Kamera und Qt.
-- **Qualitätsprüfung verschärft:** Neben der mittleren Visibility der KEY_JOINTS (Vorgabe, wird gespeichert) muss jede Gruppe – Füße, Hände, Rumpf – im Mittel ≥ `min_key_visibility` sein. Grund (Test gefunden): Abgeschnittene Füße (6 × 0,95 und 2 × 0,1) ergeben im Mittel 0,74 und wären durchgerutscht. Die Ablehnungsgründe sind für Probanden formuliert („Füße nicht im Bild“).
+- **Qualitätsprüfung verschärft:** Neben der mittleren Visibility der KEY_JOINTS (Vorgabe, wird gespeichert) muss jede Gruppe – Füße, Hände, Rumpf – im Mittel ≥ `min_key_visibility` sein. Grund (Test gefunden): Abgeschnittene Füße (6 × 0,95 und 2 × 0,1) ergeben im Mittel 0,74 und wären durchgerutscht. Die Ablehnungsgründe sind für Probanden formuliert („Füße nicht im Bild“). *Seit 2026-10-25 zählt je Links-rechts-Paar die besser sichtbare Seite (Profil).*
 - **Bild verlassen:** Im Clip-Modus erst nach `leave_after_s` (0,5 s) ohne Person – einzelne Aussetzer verwerfen keinen Clip. Sequenz: bisherige Daten werden als `auto_rejected` gespeichert (Grund „Person hat das Bild verlassen“) und die Sequenz neu eingereiht (max. `max_retries`). Frei-Modus: kein Abbruch – kurz aus dem Bild gehen gehört dazu („Zur Seite gehen“); dort gilt nur die grobe Prüfung `valid_ratio ≥ 0,5`.
 - **Wiederholungen** abgelehnter Clips kommen sofort als nächster Clip (die Person kann das Problem direkt beheben), jeweils mit neuer Dateinummer und `retry` in den Metadaten.
 - **Pause (`break_every`)** endet nach `break_s` oder vorzeitig (frühestens nach `break_resume_min_s`), wenn die Person 2 s ruhig in der Mitte steht (Hüfte im Mittelstreifen, Bewegung < 4 % der Bildgröße).
@@ -176,7 +178,7 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 
 - **Laufsteuerungs-Analyse offline mit dem echten Automaten:** `visualization.py` rechnet den `HeadLeanController` mit den *aktuellen* Schwellen über jeden Clip nach (beide Referenzen, inkl. Gating). So lassen sich `enter_threshold`, `exit_threshold` und `hold_after_s` datenbasiert einstellen, ohne neu aufzunehmen: max. |d| je Klasse (würden Angriffe auslösen?), Trefferquote Klick/Halten gegen das Soll je Neige-Variante, Histogramm der Neigedauern (Trennung kurz/gehalten an `hold_after_s`), Fehlauslösungen in Nicht-Neige-Clips.
 - **Ausrichtung der Zeitverläufe:** am Onset aus dem Review (`annotations.csv`), sonst automatisch, sonst am Cue; die Quelle steht im Titel. Mittelwert/Standardabweichung nur, wo ≥ 3 Clips beitragen.
-- **Strichmännchen** in Spiegelansicht (x gespiegelt, wie sich die Person sieht); rot = mittlere Pose.
+- **Strichmännchen** in Spiegelansicht (x gespiegelt, wie sich die Person sieht); rot = mittlere Pose. *Seit 2026-10-25 im Körperframe (Blick nach rechts).*
 - **Farben:** Okabe-Ito-Palette (farbenblindfreundlich), Schwellen gestrichelt eingezeichnet, Balken mit Werten (auch 0 %).
 - Geprüft auf einem **synthetischen Datensatz** (3 Personen, 99 Clips); echte Abbildungen entstehen nach den ersten Aufnahmen. Hinweis: Die synthetischen Bewegungen bewegen die Schultern mit dem Kopf mit, deshalb ist dort die Referenz `shoulder` deutlich schwächer – bei echten Daten neu bewerten.
 - **Einwilligungsvorlage** in `docs/aufnahmeanleitung.md` mit Platzhaltern für Löschfrist und Kontakt (mit der HSD abstimmen).
@@ -187,3 +189,51 @@ Umgesetzt wie in 5.6 beschrieben (`core/locomotion.py`, `HeadLeanController`). W
 - Skelettfarben: anatomisch **rechts orange, links cyan**, Handgelenke mit „R“/„L“ beschriftet (für den Rechte-Hand-Test und spätere Kontrollen).
 - Zeichenroutinen liegen framework-frei in `core/drawing.py` (GALY-kompatible Methoden; `CvCanvas` zeichnet direkt per OpenCV für Snapshot und Review-Tool).
 - `camera.test_image`: Standbild als Testquelle (Integrationstests, Durchsatzmessung ohne Kamera); Beispielbild mit Person: `grace_hopper.jpg` aus den matplotlib-Beispieldaten.
+
+## 2026-10-25 – Kamera seitlich (Profil): Laufen per Vor-/Zurücklehnen
+
+**Planänderung** gegenüber dem 2026-10-18 (Kamera von vorne, seitliche Kopfneigung).
+
+**Entscheidung:** Die Kamera steht seitlich zur Person, die Person steht im Profil. Vorlehnen = vorwärts laufen, Zurücklehnen = rückwärts laufen (Klick/Halten wie bisher). Gemessen wird weiter der waagerechte Versatz der Kopfmitte zur Hüftmitte: Im Profil liegt Vor-/Zurücklehnen in der Bildebene.
+
+**Begründung:** Schläge und Tritte gehen im Profil quer durchs Bild statt auf die Kamera zu. Das ist genau die Richtung, die MediaPipe gut misst (x/y statt z).
+
+**Folgen im Code:**
+- **Körperframe statt Bildrichtung.** Ob „vor“ im Bild links oder rechts liegt, hängt davon ab, wohin die Person schaut. Neu ist `facing`, die Blickrichtung im ungespiegelten Bild. Sie wird aus „Nase vor den Ohren“ und „Zehen vor der Ferse“ geschätzt (`facing_score`, nach Visibility gewichtet) und hat eine Hysterese (`preprocessing.facing_threshold`, 0,1 Rumpflängen). Beim Umdrehen ist die Person kurz frontal (Score ≈ 0); dann bleibt die alte Richtung stehen, bis die neue eindeutig ist. `joints_norm`, `root_vel` und `head_offset` liegen in Blickrichtung (x vorne positiv). Dieselbe Bewegung ergibt also dieselben Werte, egal wohin die Person schaut. Für das Netz in Teil 2 halbiert das die Variation. Offline verfolgt `normalize_sequence` die Blickrichtung mit derselben Hysterese wie live.
+- **Kalibrierung** verlangt das Profil („Bitte seitlich zur Kamera stellen“) und speichert `head_baseline` (in Blickrichtung) und `facing`. Die Baseline bleibt nach dem Umdrehen gültig.
+- **Kopfmitte = Mitte der Ohren** (vorher Nase und Ohren). Steht die Kamera neben dem Bildschirm, dreht die Person den Kopf zum Bildschirm. Die Nase wandert dabei um bis zu ~0,2 Rumpflängen, die Ohren kaum.
+- **Verdeckte Seite:** Im Profil verdeckt der Körper die abgewandte Seite (Visibility < 0,5). Der Status „ganz im Bild“ und die Clip-Qualität werten deshalb je Links-rechts-Paar die besser sichtbare Seite (`KEY_PAIRS`). Sonst würde die Kalibrierung nie starten. `ankle_lift` (Tritt-Sperre) nutzt beide Knöchel ohne Visibility-Prüfung, live wie offline.
+- **Gelöscht:** die Referenz `shoulder` mit Schatten-Automat und zweitem Graphen (im Profil misst sie nur Nicken, und nach vorne ist der Nacken kaum beweglich), außerdem `locomotion.reference`, `locomotion.head_points`, `locomotion.invert` und `mirror` in Normalisierung und Segmentierung. Die Merkmale hängen nicht mehr von der Spiegelung ab; gespiegelt wird nur die Anzeige.
+- **Synthetik:** Ein Körpermodell im Körperframe mit Drehwinkel (Profil links/rechts, frontal, Umdrehen) ersetzt die frontale Tabelle.
+- **Varianten** von `lean`: `forward_tap`, `back_tap`, `forward_hold`, `back_hold` (`lean_dir` = `forward`/`back`). Das Frei-Protokoll enthält zusätzlich „Umdrehen“; das darf kein Laufen auslösen.
+
+**Street Fighter (Teil 3): Muss sich die Verarbeitung ändern, wenn sich die Figur dreht? Nein.**
+- Das Steuerkreuz kennt nur links/rechts. Street Fighter wertet das relativ zur Seite der Figur aus: zum Gegner = vor, vom Gegner weg = zurück **und Blocken**. Das gilt in allen Steuerungsarten (Classic, Modern) und lässt sich nicht umstellen.
+- Wir liefern vor/zurück im Körperframe plus `facing`. Teil 3 drückt `screen_direction(move, facing)`, also die Richtung, in die die Person in der gespiegelten Ansicht schaut. Steht die Kamera neben dem Spielbildschirm, entspricht die gespiegelte Ansicht den Bildschirmrichtungen.
+- **Spiegelprinzip:** Die Person steht wie ihre Figur, mit Blick zum Gegner. Springt die Figur über den Gegner (Seitenwechsel), dreht sich die Person mit um. Die Blickrichtung wird aus der Pose neu erkannt; Messung, Kalibrierung und Automat bleiben gleich. Dreht sich die Person nicht mit, sind vor/zurück vertauscht, bis sie sich umdreht.
+- Zurücklehnen = zurück halten = Blocken bei einem Angriff. Die Klasse `block` (Deckung) drückt in Teil 3 ebenfalls „zurück“ (`screen_direction(-1, facing)`); Ducken + zurück = tiefer Block. Die Vormerkung vom 2026-10-19 ist damit gelöst: Die Blickrichtung der Person ersetzt die der Figur.
+- Empfehlung: Steuerungsart **Modern** in SF6. Spezialangriffe laufen dort über die SP-Taste statt über Bewegungseingaben wie ↓↘→, die ebenfalls von der Seite abhängen.
+
+**Verworfen:**
+- *Seite der Figur aus dem Spiel auslesen* (Bildschirmanalyse oder Speicher), damit vor/zurück auch ohne Mitdrehen stimmt: aufwendig, spielabhängig und mit dem Spiegelprinzip nicht nötig.
+- *Bildschirm vor der Person, Kamera seitlich daneben:* Bei einem Seitenwechsel kann sich die Person nicht mitdrehen, ohne vom Bildschirm wegzuschauen. Vor/zurück wären danach vertauscht.
+
+**Risiken, bei der Abnahme prüfen:** MediaPipe verwechselt im Profil manchmal links und rechts und schätzt die verdeckte Seite ungenau. Das betrifft die Varianten „linke/rechte Hand“ und „linkes/rechtes Bein“ (in Teil 2 prüfen). `facing_threshold` und die Lehnschwellen mit echten Personen einstellen: beide Blickrichtungen, Kopf zum Bildschirm gedreht, Kampfhaltung leicht vorgebeugt.
+
+## 2026-10-25 – Profilansicht mit echten Aufnahmen geprüft
+
+Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Videos** geprüft: 21 frei lizenzierte Fotos (Openverse/Wikimedia, CC/gemeinfrei; Boxen, Fechten, Karate, Taekwondo; in 16 erkennt MediaPipe eine Person) jeweils im Original und gespiegelt, außerdem 2 Videos (Fechten in Seitenansicht, Boxtraining mit Interviews). Ausgewertet wurde mit MediaPipe `full` und der Live-Kette (Status, Merkmale, Kalibrierung, Laufsteuerung).
+
+**Ergebnisse:**
+- **Links/rechts:** In allen 17 Ansichten mit eindeutiger Blickrichtung (9 Fotos, original und gespiegelt) passt die sichtbare Seite zur Blickrichtung. Eine Verwechslung trat nicht auf, nur in frontalen und halbfrontalen Bildern; dort ist die Blickrichtung ohnehin unbestimmt.
+- **Verdeckte Seite:** Die abgewandte Seite hat oft eine Visibility von 0,3–0,6. Mit der alten Regel (alle Schlüsselgelenke ≥ 0,5) galten **alle** echten Profile als „nicht ganz im Bild“, die Kalibrierung wäre nie gestartet. Die Paar-Regel (`KEY_PAIRS`) ist also nötig.
+- **Blickrichtungs-Score:** Echte Profile liegen bei ±0,12–0,26 (Synthetik: 0,31), frontale Personen meist bei |0,01–0,09|. Ausreißer gibt es aber bis 0,15 (Sprung auf eine Kiste mit Füßen zur Kamera). Im Interview-Video wechselte die Blickrichtung dadurch 21-mal ohne Grund.
+- **Kampfhaltung:** In echten Grundstellungen liegt der Kopf 0,1–0,45 Rumpflängen vor der Hüfte, bei einer Rumpfneigung |dx/dy| bis ~0,25 (Fechten im Ausfall 0,46). Bei aufrechter Kalibrierung stünde ein Spieler in Kampfhaltung also schon kurz vor der Schwelle 0,30 und liefe beim leichtesten Vorbeugen los.
+
+**Änderungen:**
+- `facing_score` ist NaN (unbestimmt), wenn die Schultern im Bild breiter als `preprocessing.max_shoulder_width` sind (0,6 Rumpflängen; frontal 0,7–0,9, halbseitliche Kampfhaltung wie beim Fechter bis ~0,6). Die letzte Blickrichtung bleibt dann stehen. Ergebnis: Frontale Fotos sind alle unbestimmt, alle Profile werden erkannt. Im Fechtvideo wechselt die Blickrichtung nur an den 3 Szenenschnitten, im Interview-Video 13-mal statt 21-mal (der Rest sind echte Schnitte zwischen verschiedenen Personen).
+- **Kalibrierung in Kampfhaltung:** statt „aufrecht“ (Neigung ≤ 0,15) jetzt `calibration.max_tilt` 0,35 (Kampfhaltung ja, Vorbeugen wie beim Schuhebinden nein). Die Baseline enthält damit die Spielhaltung. Hinweis im HUD: „Seitlich zur Kamera in Kampfhaltung ruhig stehen“. Die Nachführung von L0 verlangt weiterhin aufrechten Stand.
+- **Profil-Prüfung der Kalibrierung über die Mehrheit der Frames** im 2-s-Fenster statt Neustart bei jedem einzelnen Frame unter der Schwelle (echte Scores liegen oft knapp darüber).
+- Synthetik: Schulterbreite realistisch (frontal 0,79 statt 0,57 Rumpflängen).
+
+**Weiter offen (nur mit Person prüfbar):** wie weit Menschen sich bequem **zurücklehnen** (vermutlich weniger als vor), also ob `enter_threshold` 0,30 rückwärts erreichbar ist; Schnelltest siehe README/Aufnahmeanleitung.

@@ -26,6 +26,7 @@ from posefighter.core.drawing import (
     draw_text_centered,
     text_size,
 )
+from posefighter.core.locomotion import screen_direction
 from posefighter.core.timing import FpsMeter, RollingStats, StageTimer
 from posefighter.modules.galy_ext import GALYX
 from posefighter.modules.overlay_widgets import (
@@ -122,22 +123,23 @@ class Overlay(Module):
 
         g.layer("locomotion")
         if loco and cfg_get(cfg, "locomotion.mode", "head_lean") != "off":
+            ahead = screen_direction(1, loco.get("facing", 1), mirror)  # Bildrichtung von „vor“
             if loco.get("event") == "tap" and loco.get("new"):
-                self._flash_dir = int(loco.get("move_tap", 0))
+                self._flash_dir = int(loco.get("move_tap", 0)) * ahead
                 self._flash_until = now + 300_000_000  # 0,3 s aufblitzen
             flash = self._flash_dir if now < self._flash_until else 0
             if lm_disp is not None and loco.get("state") != "calibrating":
-                draw_head_reference(g, lm_disp, loco, size, mirror, loco.get("reference", "hip"))
+                draw_head_reference(g, lm_disp, loco, size, mirror)
             if loco.get("state") != "calibrating":
-                draw_lean_arrows(g, loco, size, flash)
-                draw_lean_bar(g, loco, size)
+                draw_lean_arrows(g, loco, size, ahead, flash)
+                draw_lean_bar(g, loco, size, ahead)
 
         g.layer("hud")
-        self._draw_hud(g, data, size)
+        self._draw_hud(g, data, size, mirror)
         self._draw_calibration(g, data.get("calibration"), data.get("pose_status"), size)
 
         g.layer("debug")
-        self._draw_debug(g, data.get("features"), size)
+        self._draw_debug(g, data.get("features"), size, mirror)
 
         collector = data.get("collector")
         if collector:
@@ -234,7 +236,7 @@ class Overlay(Module):
             if cfg_get(data["config"], "mode") != "replay":
                 self.decision_latency.add(loco.get("latency_ms", np.nan))
 
-    def _draw_hud(self, g: GALYX, data: dict, size: tuple[int, int]) -> None:
+    def _draw_hud(self, g: GALYX, data: dict, size: tuple[int, int], mirror: bool) -> None:
         h = size[1]
         s = h / 720.0
         scale = 0.68 * s
@@ -264,9 +266,9 @@ class Overlay(Module):
         if loco.get("state"):
             lat = self.decision_latency
             mode = "early" if loco.get("early_press") else "Klick/Halten"
-            arrow = ARROWS.get(int(loco.get("move_hold", 0)), "")
+            move = screen_direction(loco.get("move_hold", 0), loco.get("facing", 1), mirror)
             lines.append(
-                f"Laufen ({loco.get('reference', '?')}, {mode}): {loco['state'].upper()} {arrow}"
+                f"Laufen ({mode}): {loco['state'].upper()} {ARROWS[move]}"
                 f"   d {fmt(loco.get('offset'), '+.2f')}   Capture→Entscheidung "
                 f"{fmt(lat.mean)} ms (p95 {fmt(lat.p95)})"
             )
@@ -297,18 +299,20 @@ class Overlay(Module):
                 )
 
     @staticmethod
-    def _draw_debug(g: GALYX, feats: dict | None, size: tuple[int, int]) -> None:
+    def _draw_debug(g: GALYX, feats: dict | None, size: tuple[int, int], mirror: bool) -> None:
         """Merkmale des Preprocessors (oben rechts, Layer „debug“ im Menü abschaltbar)."""
         if not feats or not feats.get("valid"):
             return
         w, h = size
         s = h / 720.0
         vel = feats["root_vel"]
+        look = ARROWS[screen_direction(1, feats["facing"], mirror)]
         lines = [
             f"L0 {feats['scale']:.3f} ({feats['torso_len_px']:.0f} px)"
             + ("" if feats["calibrated"] else " vorl."),
             f"Höhe {feats['root_height']:+.2f}   v_y {vel[1]:+.1f}",
-            f"Kopf H {feats['head_offset_hip']:+.2f}   S {feats['head_offset_shoulder']:+.2f}",
+            f"Kopf vor {feats['head_offset']:+.2f}   Blick {look} "
+            f"({fmt(feats['facing_score'], '+.2f')})",
             f"Knöchel {fmt(feats['ankle_lift'], '.2f')}   "
             f"Rumpf {'aufrecht' if feats['upright'] else 'geneigt'}",
         ]

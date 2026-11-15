@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from conftest import standing_pose
 
-from posefighter.core.landmarks import NOSE
+from posefighter.core.landmarks import LEFT_WRIST, NOSE, RIGHT_WRIST, is_left
 from posefighter.core.pose_estimator import (
     PoseEstimator,
     PoseEstimatorConfig,
@@ -90,3 +90,14 @@ def test_classify_status_ok_and_feet_missing():
     pose.lm_img[[27, 28], 1] = 1.05  # Knöchel unterhalb des Bildrands
     status, missing = classify_status(pose)
     assert status == "partial" and missing == ["feet"]
+
+
+def test_classify_status_profile_with_hidden_far_side():
+    pose = PoseFrame(
+        standing_pose(), np.zeros((33, 3), np.float32), True, 0, 0, 0.0, (1280, 720), 1
+    )
+    far = [i for i in range(33) if is_left(i)]
+    pose.lm_img[far, 3] = 0.1  # Profil: abgewandte Seite verdeckt → trotzdem ganz im Bild
+    assert classify_status(pose) == ("ok", [])
+    pose.lm_img[[LEFT_WRIST, RIGHT_WRIST], 3] = 0.1  # beide Hände unsichtbar
+    assert classify_status(pose) == ("partial", ["hands"])

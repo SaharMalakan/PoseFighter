@@ -15,6 +15,7 @@ from posefighter.core.clip_io import (
     quality,
     save_clip,
 )
+from posefighter.core.landmarks import is_left
 
 
 def _clip(n=30, feet_vis=0.95) -> Clip:
@@ -80,6 +81,9 @@ def test_quality_and_reasons():
     q_feet = quality(_clip(feet_vis=0.0))
     ok, reason = check_quality(q_feet, min_key_visibility=0.8)
     assert not ok and reason == "Füße nicht im Bild"
+    profile = _clip()
+    profile.lm_img[:, [i for i in range(33) if is_left(i)], 3] = 0.1  # abgewandte Seite verdeckt
+    assert check_quality(quality(profile)) == (True, "")
     clip = _clip()
     clip.valid[:10] = False
     assert "nicht erkannt" in check_quality(quality(clip))[1]
@@ -89,8 +93,8 @@ def test_quality_and_reasons():
 
 
 def test_names(tmp_path):
-    assert make_clip_id("P01", "20261019-101500_basis", 7, "lean", "left_tap") == (
-        "P01_20261019-101500_basis_0007_lean_left_tap"
+    assert make_clip_id("P01", "20261019-101500_basis", 7, "lean", "forward_tap") == (
+        "P01_20261019-101500_basis_0007_lean_forward_tap"
     )
     assert make_clip_id("P01", "s", 0, "jump") == "P01_s_0000_jump"
     assert clip_path(tmp_path, "P01", "s", "c") == tmp_path / "P01" / "s" / "c.npz"

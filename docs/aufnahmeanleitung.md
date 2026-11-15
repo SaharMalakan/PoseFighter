@@ -5,8 +5,8 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
 ## Vorbereitung (Aufnahmeleitung, ca. 10 min)
 
 1. Laptop auf **Brusthöhe** (Tisch + Kiste), Kamera leicht nach unten geneigt, Netzteil angeschlossen.
-2. Spielfläche ca. 2 × 2 m frei räumen, Mitte am Boden markieren (Klebeband), Abstand zur Kamera **2,5–3,5 m**.
-3. Licht von vorne, keine starke Gegenlicht-Quelle (Fenster hinter der Person vermeiden).
+2. **Die Kamera steht seitlich zur Person:** Die Person steht im Profil, Bildschirm und Kamera sind seitlich von ihr (zum Bildschirm darf sie den Kopf drehen). Spielfläche ca. 2 × 2 m frei räumen, Mitte am Boden markieren (Klebeband), Abstand zur Kamera **2,5–3,5 m**.
+3. Licht auf die der Kamera zugewandte Körperseite, keine starke Gegenlicht-Quelle (Fenster hinter der Person vermeiden).
 4. Kontrolle:
    ```
    uv run python scripts/check_setup.py --snapshot
@@ -36,15 +36,15 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
    ```
    uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"
    ```
-   - Erst **2 s gerade stehen, Kopf mittig** (Kalibrierung, Fortschrittsbalken).
+   - Erst **2 s seitlich zur Kamera in Kampfhaltung ruhig stehen**, so wie danach aufgenommen bzw. gespielt wird (Kalibrierung, Fortschrittsbalken). Diese Haltung wird der Nullpunkt fürs Lehnen. Steht die Person frontal, erscheint „Bitte seitlich zur Kamera stellen“.
    - Dann je Clip: Anzeige der Bewegung („SCHLAG – rechte Hand“) mit Countdown → „Bereit … still stehen“ → Piepton + **„LOS!“** → Bewegung einmal ausführen → zurück in die Grundstellung und ruhig stehen bis „Gespeichert ✓“.
    - Bei „Wiederholen: Füße nicht im Bild“ o. Ä. weiter nach hinten gehen bzw. Position korrigieren; der Clip kommt sofort noch einmal.
    - **Pause** nach 25 Clips (30 s, oder früher weiter, wenn die Person ruhig in der Mitte steht).
-4. **Protokoll sequenz** (90 s): Die Person reagiert auf zufällige Cues; dazwischen locker stehen oder zum „Laufen“ den Kopf neigen.
+4. **Protokoll sequenz** (90 s): Die Person reagiert auf zufällige Cues; dazwischen locker stehen oder zum „Laufen“ vor- oder zurücklehnen.
    ```
    uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml
    ```
-5. **Protokoll frei** (60 s): Alltagsbewegungen nach Anweisung (Winken, Reden, Strecken …) – **nicht** schlagen/treten/springen. Diese Daten sind entscheidend gegen Fehlauslösungen.
+5. **Protokoll frei** (60 s): Alltagsbewegungen nach Anweisung (Winken, Reden, Strecken, Umdrehen …) – **nicht** schlagen/treten/springen. Diese Daten sind entscheidend gegen Fehlauslösungen.
    ```
    uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml
    ```
@@ -57,19 +57,20 @@ Eine **kurze Probe-Session** (2 Clips je Klasse) zum Kennenlernen: `--collect.pa
 | Bewegung | So ausführen |
 |---|---|
 | Schlag (links/rechts) | Aus der Kampfhaltung schnell nach vorne schlagen, sofort zurück |
-| Tritt (links/rechts) | Nach vorne oder seitlich treten, zurück in die Grundstellung |
+| Tritt (links/rechts) | Nach vorne treten, zurück in die Grundstellung |
 | Sprung | Einmal hochspringen, ruhig landen |
 | Ducken | Schnell in die Knie, kurz halten, wieder hoch |
 | Block | Unterarme vors Gesicht, kurz halten, lösen |
-| Neigen kurz | Kopf/Oberkörper kurz zur Seite und sofort zurück (ein Schritt) |
-| Neigen halten | Zur Seite neigen, ca. 1,5 s halten, zurück (Laufen) |
+| Lehnen kurz (vor/zurück) | Oberkörper kurz nach vorne bzw. hinten lehnen und sofort zurück (ein Schritt) |
+| Lehnen halten (vor/zurück) | Nach vorne bzw. hinten lehnen, ca. 1,5 s halten, zurück (Laufen) |
 | Ruhe | Locker in Kampfhaltung stehen, wippen, Gewicht verlagern – nicht angreifen |
 
-Links/rechts ist immer **aus Sicht der Person** gemeint (das Bild ist gespiegelt wie ein Spiegel).
+Links/rechts (Hand, Bein) ist immer **anatomisch aus Sicht der Person** gemeint, vor/zurück immer **in Blickrichtung**.
 
 ## Variationen und Planung
 
 - Pro Person **2–3 Sessions** an verschiedenen Tagen/Orten: Raum, Licht (Tageslicht, Kunstlicht, abends), Kleidung (eng/weit, hell/dunkel), Abstand (2,5 m / 3,5 m), Kamerahöhe leicht variieren.
+- **Blickrichtung je Session wechseln:** einmal im Bild nach rechts schauen (wie Spieler 1), einmal nach links. So ist die Kamera mal auf der linken, mal auf der rechten Körperseite. Die Merkmale gleichen die Richtung aus, nicht aber, welche Seite verdeckt ist.
 - Reihenfolge je Session: `basis` → `sequenz` → `frei` (die Person ist dann aufgewärmt und kennt die Bewegungen).
 - In `--collect.notes` immer Raum, Licht, Kleidung und Abstand notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
 
@@ -89,7 +90,8 @@ Im Review die automatischen Onsets prüfen (gelb = Cue, cyan = automatisch, grü
 |---|---|
 | „KEINE PERSON“ | Ganz ins Bild treten, Licht verbessern |
 | „FÜSSE NICHT IM BILD“ | Weiter weg stellen oder Kamera tiefer/neigen |
-| Kalibrierung startet immer neu | Ruhig und gerade stehen, Kopf nicht bewegen |
+| Kalibrierung startet immer neu | Ruhig in Kampfhaltung stehen, Kopf nicht bewegen; „nicht vorbeugen“ = Oberkörper zu weit vorne |
+| „Bitte seitlich zur Kamera stellen“ | Im Profil zur Kamera stehen (Zehen zeigen in Blickrichtung), Füße im Bild |
 | FPS unter 20 | Mehr Licht (Auto-Belichtung), `--pose.model lite`, andere Programme schließen |
 | Kamera nicht gefunden | `uv run python scripts/check_setup.py --list-cameras`, dann `--camera.device_index N` |
 | „Mehrere Personen erkannt“ | Zuschauer aus dem Bild; ggf. `--pose.roi_x 0.2 0.8` |

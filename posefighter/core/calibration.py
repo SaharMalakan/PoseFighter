@@ -3,7 +3,10 @@
 Gebraucht von der Normalisierung (L0, Standhöhe) **und** der Laufsteuerung (Baseline des
 Kopfversatzes) – deshalb ein eigenes Kernmodul (Abweichung vom Dateiplan, siehe
 docs/entscheidungen.md). Startet automatisch, sobald eine Person vollständig im Bild ist,
-und erneut nach Abwesenheit (Besucherwechsel auf der KI-Con).
+und erneut nach Abwesenheit (Besucherwechsel auf der KI-Con). Die Person steht dabei seitlich
+zur Kamera in ihrer **Kampfhaltung**: Echte Grundstellungen haben den Kopf 0,1–0,45 Rumpf-
+längen vor der Hüfte; die Baseline muss diese Haltung enthalten, sonst liefe die Person beim
+Spielen schon fast los. Die Baseline gilt in Blickrichtung und damit für beide Seiten.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import numpy as np
 from posefighter.core.normalization import Calibration, Measurement
 
 WAITING, COLLECTING, DONE = "waiting", "collecting", "done"
+HINT = "Seitlich zur Kamera in Kampfhaltung ruhig stehen"
 
 
 @dataclass
@@ -29,6 +33,7 @@ class CalibrationConfig:
     max_velocity: float = 1.5
     max_drift: float = 0.2  # Hüfte darf so weit (Rumpflängen) vom Median der Sammlung abweichen
     max_head_spread: float = 0.08  # Streuung (MAD) des Kopfversatzes in Rumpflängen
+    max_tilt: float = 0.35  # Rumpfneigung |dx/dy|: Kampfhaltung ja, vornübergebeugt nein
     min_frames: int = 10
 
     @classmethod
@@ -54,11 +59,11 @@ class Calibrator:
         """Neu kalibrieren (Ergebnis verwerfen)."""
         self.state = WAITING
         self.result = None
-        self.message = "Bitte gerade stehen, Kopf mittig"
+        self.message = HINT
         self._t0: float | None = None
         self._last_t = 0.0
         self._last_ok_t: float | None = None
-        self._buf: list[tuple[float, float, float, float]] = []
+        self._buf: list[tuple[float, float, float, bool]] = []
         self._hips: list[np.ndarray] = []
 
     @property
@@ -89,7 +94,7 @@ class Calibrator:
             )
             if self.state == DONE and absent:
                 self.reset()
-                self.message = "Neue Person? Bitte gerade stehen, Kopf mittig"
+                self.message = f"Neue Person? {HINT}"
                 return True
             return False
 
@@ -98,29 +103,33 @@ class Calibrator:
             return False
         if self.state == WAITING:
             self.state = COLLECTING
-            self._restart(t, "Bitte gerade stehen, Kopf mittig")
+            self._restart(t, HINT)
         moving = np.isfinite(m.speed) and m.speed > self.cfg.max_velocity
         drifted = bool(self._hips) and (
             np.linalg.norm(m.hip - np.median(self._hips, axis=0)) > self.cfg.max_drift * m.torso_len
         )
-        if moving or drifted or not m.upright:
-            self._restart(t, "Bitte ruhig und gerade stehen")
+        if moving or drifted or m.tilt > self.cfg.max_tilt:
+            self._restart(t, "Bitte ruhig stehen, nicht vorbeugen")
             return False
-        self._buf.append((m.torso_len, m.hip_y, m.head_dx_hip, m.head_dx_shoulder))
+        self._buf.append((m.torso_len, m.hip_y, m.head_dx, m.profile))
         self._hips.append(m.hip)
         if t - self._t0 < self.cfg.seconds or len(self._buf) < self.cfg.min_frames:
             return False
 
-        arr = np.asarray(self._buf)
+        arr = np.asarray(self._buf, dtype=np.float64)
         torso = float(np.median(arr[:, 0]))
+        # Profil über die Mehrheit der Frames: Echte Scores liegen oft knapp über der Schwelle.
+        if arr[:, 3].mean() < 0.5:
+            self._restart(t, "Bitte seitlich zur Kamera stellen")
+            return False
         if _mad(arr[:, 2] / torso) > self.cfg.max_head_spread:
             self._restart(t, "Kopf bitte ruhig halten")
             return False
         self.result = Calibration(
             torso_len=torso,
             hip_y=float(np.median(arr[:, 1])),
-            head_baseline_hip=float(np.median(arr[:, 2]) / torso),
-            head_baseline_shoulder=float(np.median(arr[:, 3]) / torso),
+            head_baseline=float(np.median(arr[:, 2]) / torso),
+            facing=m.facing,
             ts_ns=m.ts_ns,
             n_frames=len(arr),
         )
