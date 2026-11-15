@@ -2,6 +2,15 @@
 
 Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Probanden** (stehen vor der Kamera). Ziel: etwa 5 Personen nehmen jede Bewegung mehrfach auf, mit wechselndem Raum, Licht, Kleidung und Abstand. Gespeichert werden nur Skelettpunkte – keine Bilder, keine Namen.
 
+## Checkliste vor jeder Session
+
+- [ ] **Einwilligung** unterschrieben, Pseudonym vergeben (Name nur auf dem Papier)
+- [ ] **Seitlich** zur Kamera (Profil), Laptop auf Brusthöhe
+- [ ] **Abstand** 2,5–3,5 m, ganzer Körper von Kopf bis Fuß im Bild
+- [ ] **Licht** auf die der Kamera zugewandte Seite, kein Gegenlicht; HUD zeigt **≥ 25 FPS**
+- [ ] **Blickrichtung** notiert und über die Sessions gemischt (mal nach links, mal nach rechts schauen)
+- [ ] `--collect.notes` mit Raum, Licht, Kleidung, Abstand, Blickrichtung
+
 ## Vorbereitung (Aufnahmeleitung, ca. 10 min)
 
 1. Laptop auf **Brusthöhe** (Tisch + Kiste), Kamera leicht nach unten geneigt, Netzteil angeschlossen.
@@ -67,22 +76,29 @@ Eine **kurze Probe-Session** (2 Clips je Klasse) zum Kennenlernen: `--collect.pa
 
 Links/rechts (Hand, Bein) ist immer **anatomisch aus Sicht der Person** gemeint, vor/zurück immer **in Blickrichtung**.
 
-## Variationen und Planung
+## Aufnahmeplan
 
-- Pro Person **2–3 Sessions** an verschiedenen Tagen/Orten: Raum, Licht (Tageslicht, Kunstlicht, abends), Kleidung (eng/weit, hell/dunkel), Abstand (2,5 m / 3,5 m), Kamerahöhe leicht variieren.
-- **Blickrichtung je Session wechseln:** einmal im Bild nach rechts schauen (wie Spieler 1), einmal nach links. So ist die Kamera mal auf der linken, mal auf der rechten Körperseite. Die Merkmale gleichen die Richtung aus, nicht aber, welche Seite verdeckt ist.
-- Reihenfolge je Session: `basis` → `sequenz` → `frei` (die Person ist dann aufgewärmt und kennt die Bewegungen).
-- In `--collect.notes` immer Raum, Licht, Kleidung und Abstand notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
+| Person | basis | sequenz | frei |
+|---|---|---|---|
+| P01 | 2× an verschiedenen Tagen, andere Kleidung und anderes Licht | 1× | 1× |
+| P02–P05 | 1× | 1×, wenn möglich | 1× |
+
+- `special` wird nicht aufgenommen.
+- **Blickrichtung mischen:** einmal im Bild nach rechts schauen (wie Spieler 1), einmal nach links. Die Merkmale gleichen die Richtung aus, nicht aber, welche Seite verdeckt ist. Bei P01 je basis-Session eine Richtung, bei P02–P05 abwechselnd.
+- Reihenfolge je Termin: `basis` → `sequenz` → `frei` (die Person ist dann aufgewärmt und kennt die Bewegungen).
+- In `--collect.notes` immer Raum, Licht, Kleidung, Abstand und Blickrichtung notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
 
 ## Danach (Aufnahmeleitung)
 
+Kein komplettes Review: Nur auffällige Clips ansehen (kein automatischer Onset, Dauer untypisch für die Klasse, schlechte Sichtbarkeit).
+
 ```
-uv run python -m posefighter.dataset_index            # Übersicht: Clips pro Klasse × Person
-uv run python -m posefighter.review --participant P01 --only-pending
-uv run python -m posefighter.visualization --participant P01
+uv run python -m posefighter.dataset_index                  # Übersicht: Clips pro Klasse × Person
+uv run python -m posefighter.dataset_index --suspicious     # Liste → data/suspicious.csv
+uv run python -m posefighter.review --list data/suspicious.csv
 ```
 
-Im Review die automatischen Onsets prüfen (gelb = Cue, cyan = automatisch, grün = gesetzt) und Clips annehmen (Enter) oder ablehnen (x).
+Im Review den Onset prüfen (gelb = Cue, cyan = automatisch, grün = gesetzt), ggf. mit `[`/`]` korrigieren, annehmen (Enter) oder ablehnen (x). Nicht reviewte Clips gelten mit den automatischen Werten.
 
 ## Fehlerbehebung
 

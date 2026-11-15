@@ -1,6 +1,7 @@
 """CLI: Clips ansehen, annehmen/ablehnen, Onset/Offset korrigieren (OpenCV-Fenster, ohne SignalHub).
 
     uv run python -m posefighter.review [--participant P01] [--label punch] [--only-pending]
+    uv run python -m posefighter.review --list data/suspicious.csv   # nur auffällige
 
 Tasten:
     Leertaste      Play/Pause
@@ -24,6 +25,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pandas as pd
 
 from posefighter.config import cfg_get, load_config
 from posefighter.core.annotations import (
@@ -382,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only-pending", action="store_true", help="nur noch nicht bewertete")
     parser.add_argument("--raw", default=None, help="Rohdatenordner (Standard: collect.out_dir)")
     parser.add_argument("--annotations", default=None, help="annotations.csv (Standard: data/)")
+    parser.add_argument("--list", default=None, help="nur diese Einheiten, z. B. suspicious.csv")
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -390,6 +393,10 @@ def main(argv: list[str] | None = None) -> int:
     items = collect_items(
         raw, args.participant, args.label, args.only_pending, load_annotations(ann_path)
     )
+    if args.list:
+        keep = pd.read_csv(resolve_path(args.list))
+        keys = set(zip(keep["clip_id"], keep["cue_index"].astype(int), strict=True))
+        items = [it for it in items if (it.clip_id, it.win.cue_index) in keys]
     print(f"{len(items)} Einheiten zum Review in {raw}")
     if not items:
         return 0

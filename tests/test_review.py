@@ -3,6 +3,8 @@
 from synthetic_clips import make_clip, write_clip
 
 from posefighter.core.annotations import load_annotations
+from posefighter.core.segmentation import SegmentationConfig
+from posefighter.dataset_index import suspicious
 from posefighter.review import KEY_ENTER, KEY_LEFT, KEY_RIGHT, ReviewApp, collect_items
 
 
@@ -57,6 +59,19 @@ def test_accept_without_edits_uses_auto(tmp_path):
     app.handle_key(ord("y"))
     (ann,) = [a for a in load_annotations(tmp_path / "annotations.csv").values()]
     assert ann.status == "accepted" and ann.onset_frame == ann.auto_onset >= 0
+
+
+def test_suspicious_lists_missing_onset_and_odd_duration(tmp_path):
+    raw = tmp_path / "raw"
+    for i in range(5):
+        write_clip(raw, make_clip("lean"), i)
+    write_clip(raw, make_clip("lean", act_s=2.0), 5)
+    write_clip(raw, make_clip("stand"), 6)  # keine Bewegung → kein Onset
+    df = suspicious(raw, SegmentationConfig(), tmp_path / "annotations.csv")
+    reasons = dict(zip(df["clip_id"], df["reason"], strict=True))
+    assert set(reasons) == {"P98_s_0005_lean", "P98_s_0006_stand"}
+    assert "Dauer untypisch" in reasons["P98_s_0005_lean"]
+    assert reasons["P98_s_0006_stand"] == "kein Onset"
 
 
 def test_only_pending_filter(tmp_path):

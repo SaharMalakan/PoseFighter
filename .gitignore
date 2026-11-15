@@ -17,3 +17,4 @@ record/
 debug/
 reports/figures/
 *.pickle
+data/suspicious.csv
