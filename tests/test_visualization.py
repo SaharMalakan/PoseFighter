@@ -12,7 +12,7 @@ def test_visualization_writes_figures(tmp_path):
         for _ in range(n):
             write_clip(raw, make_clip(action), idx)
             idx += 1
-    for direction, variant in ((1, "right_tap"), (-1, "left_hold")):
+    for direction, variant in ((1, "forward_tap"), (-1, "back_hold")):
         clip = make_clip("lean", act_s=0.25 if "tap" in variant else 1.5, direction=direction)
         clip.meta.update(
             variant=variant, lean_dir=variant.split("_")[0], lean_type=variant.split("_")[1]

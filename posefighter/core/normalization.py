@@ -1,4 +1,8 @@
-"""Normalisierung: Seitenverhältnis, Hüftzentrierung, Rumpfskalierung und Root-Motion.
+"""Normalisierung im Körperframe: Seitenverhältnis, Hüftzentrierung, Rumpfskala, Blickrichtung.
+
+Die Kamera steht seitlich, die Person im Profil. Alle Merkmale liegen deshalb im
+**Körperframe**: x zeigt in Blickrichtung (vorne positiv), y nach oben. Sie bedeuten dasselbe,
+egal ob die Person im Bild nach links oder rechts schaut und ob die Anzeige gespiegelt ist.
 
 Alle Funktionen sind vektorisiert (``[..., 33, C]``: ein Frame oder eine Sequenz) und werden
 in Teil 2 offline auf ganzen Clips genutzt. :class:`FeatureExtractor` ist das Streaming-
@@ -7,10 +11,11 @@ Gegenstück für den Live-Betrieb und liefert für dieselben Eingaben dieselben 
 Einheiten und Achsen:
 - „aspektkorrigiert“: ``x' = x · W/H``, ``y' = y`` – beide in Bildhöhen, Abstände sind isotrop.
 - Rumpflänge ``L`` = Abstand Schultermitte–Hüftmitte (aspektkorrigiert, in Bildhöhen).
-- ``joints_norm``: Ursprung Hüftmitte, Einheit Rumpflängen, **y nach oben positiv**,
-  x in Bildrichtung des **ungespiegelten** Bildes (anatomisch konsistent mit MediaPipe).
-- ``head_offset``: in Anzeige-Orientierung (gespiegelt, wenn ``mirror``): positiv =
-  Kopf im Anzeigebild rechts von der Referenz.
+- ``facing``: Blickrichtung im **ungespiegelten** Bild, +1 = nach rechts (+x), −1 = nach links.
+  Aus Nase vor Ohren und Zehen vor Ferse (:func:`facing_score`), mit Hysterese beim Umdrehen.
+- ``joints_norm``: Ursprung Hüftmitte, Einheit Rumpflängen, x = Bild-x · ``facing``
+  (vorne positiv), y nach oben positiv.
+- ``head_offset``: Kopfmitte minus Hüftmitte in Blickrichtung, positiv = vorgelehnt.
 """
 
 from __future__ import annotations
@@ -22,18 +27,17 @@ import numpy as np
 
 from posefighter.core.filters import Ema, OneEuroFilter
 from posefighter.core.landmarks import (
-    HEAD,
+    FACING_PAIRS,
     JOINT_SETS,
     LEFT_ANKLE,
+    LEFT_SHOULDER,
     RIGHT_ANKLE,
+    RIGHT_SHOULDER,
     VIS,
     head_center,
     hip_mid,
     shoulder_mid,
 )
-
-REFERENCES = ("hip", "shoulder")
-
 
 # ------------------------------------------------------------------------------------------
 # Reine Funktionen (vektorisiert)
@@ -57,15 +61,62 @@ def torso_length(xy: np.ndarray) -> np.ndarray:
     return np.linalg.norm(shoulder_mid(xy) - hip_mid(xy), axis=-1)
 
 
+def facing_score(
+    lm_img: np.ndarray,
+    image_size: tuple[int, int] | list[int],
+    min_visibility: float = 0.5,
+    max_shoulder_width: float = 0.6,
+) -> np.ndarray:
+    """Blickrichtung ``[...]`` im ungespiegelten Bild: > 0 = nach rechts, < 0 = nach links.
+
+    Nach Visibility gewichtetes Mittel der x-Abstände „vorne − hinten“ (``FACING_PAIRS``:
+    Nase − Ohr, Zehen − Ferse) in Rumpflängen; echte Profile liegen bei etwa ±0,1…0,3.
+    NaN, wenn kein Paar sichtbar ist oder die Person nicht seitlich steht: Schulterbreite im
+    Bild über ``max_shoulder_width`` Rumpflängen (frontal 0,7–0,9, halbseitlich bis ~0,6).
+    Frontal schwankt der Score sonst zufällig um ±0,1 und würde die Blickrichtung kippen lassen.
+    """
+    lm = np.asarray(lm_img, dtype=np.float64)
+    front, back = (list(idx) for idx in zip(*FACING_PAIRS, strict=True))
+    dx = lm[..., front, 0] - lm[..., back, 0]
+    w = np.minimum(np.nan_to_num(lm[..., front, VIS]), np.nan_to_num(lm[..., back, VIS]))
+    w = np.where((w >= min_visibility) & np.isfinite(dx), w, 0.0)
+    wsum = w.sum(axis=-1)
+    xy = aspect_xy(lm, image_size)
+    torso = torso_length(xy)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        score = (np.nan_to_num(dx) * w).sum(axis=-1) / wsum * aspect(image_size) / torso
+        shoulders = np.abs(xy[..., LEFT_SHOULDER, 0] - xy[..., RIGHT_SHOULDER, 0]) / torso
+    return np.where((wsum > 0) & (shoulders <= max_shoulder_width), score, np.nan)
+
+
+def next_facing(facing: int, score: float, threshold: float) -> int:
+    """Ein Schritt der Hysterese: Die Blickrichtung folgt dem Score erst ab ``|score| ≥
+    threshold`` – beim Umdrehen (frontal, Score ≈ 0) bleibt die alte stehen."""
+    if np.isfinite(score) and abs(score) >= threshold:
+        return 1 if score > 0 else -1
+    return facing
+
+
+def track_facing(scores: np.ndarray, threshold: float, facing: int = 1) -> np.ndarray:
+    """Blickrichtung je Frame ``int[T]`` – offline mit derselben Hysterese wie live."""
+    out = np.empty(len(scores), dtype=np.int64)
+    for i, score in enumerate(scores):
+        facing = next_facing(facing, float(score), threshold)
+        out[i] = facing
+    return out
+
+
 def normalize_joints(
     lm_img: np.ndarray,
     image_size: tuple[int, int] | list[int],
     scale: float | np.ndarray,
     joints: tuple[int, ...] | list[int] = JOINT_SETS["body"],
+    facing: int | np.ndarray = 1,
 ) -> np.ndarray:
-    """``[..., J, 2]``: hüftzentriert, in Rumpflängen ``scale``, y nach oben positiv."""
+    """``[..., J, 2]``: hüftzentriert, in Rumpflängen ``scale``, x vorne und y oben positiv."""
     xy = aspect_xy(lm_img, image_size)
     rel = xy[..., list(joints), :] - hip_mid(xy)[..., None, :]
+    rel[..., 0] *= np.asarray(facing, dtype=np.float64)[..., None]
     rel[..., 1] *= -1.0
     return rel / np.asarray(scale, dtype=np.float64)[..., None, None]
 
@@ -74,34 +125,26 @@ def head_offset(
     lm_img: np.ndarray,
     image_size: tuple[int, int] | list[int],
     scale: float | np.ndarray = 1.0,
-    reference: str = "hip",
-    mirror: bool = True,
-    head_points: tuple[int, ...] | list[int] = HEAD,
+    facing: int | np.ndarray = 1,
 ) -> np.ndarray:
-    """Seitlicher Kopfversatz ``[...]`` in Rumpflängen, Anzeige-Orientierung.
+    """Kopfversatz ``[...]`` in Rumpflängen: Kopfmitte (Ohren) minus Hüftmitte in Blickrichtung.
 
-    ``d = (x_kopf_anzeige − x_ref_anzeige) · W/H / scale`` mit ``x_anzeige = 1 − x`` bei
-    ``mirror``. ``reference``: ``hip`` (Kopf + Oberkörper) oder ``shoulder`` (nur Nacken).
-    Ohne Baseline – die zieht die Laufsteuerung ab. Mit ``scale=1`` in Bildhöhen.
+    Positiv = vorgelehnt, negativ = zurückgelehnt. Ohne Baseline – die zieht die Laufsteuerung
+    ab. Mit ``scale=1`` in Bildhöhen.
     """
-    if reference not in REFERENCES:
-        raise ValueError(f"reference muss einer von {REFERENCES} sein, nicht {reference!r}")
     lm = np.asarray(lm_img, dtype=np.float64)
-    x_head = head_center(lm, head_points)[..., 0]
-    x_ref = (hip_mid(lm) if reference == "hip" else shoulder_mid(lm))[..., 0]
-    d = (x_head - x_ref) * aspect(image_size) / np.asarray(scale, dtype=np.float64)
-    return -d if mirror else d
+    dx = head_center(lm)[..., 0] - hip_mid(lm)[..., 0]
+    return dx * aspect(image_size) * np.asarray(facing) / np.asarray(scale, dtype=np.float64)
 
 
-def ankle_lift(
-    lm_img: np.ndarray, scale: float | np.ndarray, min_visibility: float = 0.0
-) -> np.ndarray:
-    """Höhenunterschied der Knöchel ``[...]`` in Rumpflängen (ein Tritt hebt einen Fuß)."""
+def ankle_lift(lm_img: np.ndarray, scale: float | np.ndarray) -> np.ndarray:
+    """Höhenunterschied der Knöchel ``[...]`` in Rumpflängen (ein Tritt hebt einen Fuß).
+
+    Ohne Visibility-Prüfung: Im Profil ist der abgewandte Knöchel oft verdeckt, seine
+    Schätzung reicht aber für die Tritt-Sperre der Laufsteuerung.
+    """
     lm = np.asarray(lm_img, dtype=np.float64)
     diff = np.abs(lm[..., LEFT_ANKLE, 1] - lm[..., RIGHT_ANKLE, 1])
-    if lm.shape[-1] > VIS and min_visibility > 0:
-        vis = np.minimum(lm[..., LEFT_ANKLE, VIS], lm[..., RIGHT_ANKLE, VIS])
-        diff = np.where(vis >= min_visibility, diff, np.nan)
     return diff / np.asarray(scale, dtype=np.float64)
 
 
@@ -118,8 +161,9 @@ def root_velocity(
     t_s: np.ndarray,
     image_size: tuple[int, int] | list[int],
     scale: float | np.ndarray,
+    facing: int | np.ndarray = 1,
 ) -> np.ndarray:
-    """Hüftgeschwindigkeit ``[T, 2]`` (dx, dy) in Rumpflängen/s, y nach oben positiv.
+    """Hüftgeschwindigkeit ``[T, 2]`` in Rumpflängen/s, x vorne und y oben positiv.
 
     Kausal (Rückwärtsdifferenz, wie im Live-Betrieb); erster Frame = 0, an Lücken NaN.
     """
@@ -130,6 +174,7 @@ def root_velocity(
         dt = np.diff(t)[:, None]
         with np.errstate(invalid="ignore", divide="ignore"):
             v[1:] = np.where(dt > 0, np.diff(hips, axis=0) / dt, 0.0)
+    v[..., 0] *= np.asarray(facing, dtype=np.float64)
     v[..., 1] *= -1.0
     return v / np.asarray(scale, dtype=np.float64)[..., None]
 
@@ -141,13 +186,16 @@ def normalize_sequence(
     scale: float | None = None,
     standing_hip_y: float | None = None,
     joints: tuple[int, ...] | list[int] = JOINT_SETS["body"],
-    mirror: bool = True,
-    head_points: tuple[int, ...] | list[int] = HEAD,
+    facing: int | np.ndarray | None = None,
+    facing_threshold: float = 0.1,
+    min_visibility: float = 0.5,
+    max_shoulder_width: float = 0.6,
 ) -> dict[str, np.ndarray]:
     """Offline-Merkmale eines Clips ``lm_img [T, 33, 5]`` (für Teil 2 und die Visualisierung).
 
     ``scale``/``standing_hip_y`` stammen idealerweise aus der Kalibrierung (Clip-Metadaten);
-    sonst Median über die gültigen Frames.
+    sonst Median über die gültigen Frames. ``facing`` wird sonst wie live per Hysterese aus
+    :func:`facing_score` verfolgt (dreht sich die Person im Clip um, wechselt es mit).
     """
     lm = np.asarray(lm_img, dtype=np.float64)
     torso = torso_length(aspect_xy(lm, image_size))
@@ -156,14 +204,17 @@ def normalize_sequence(
     if standing_hip_y is None:
         hy = hip_mid(lm)[..., 1]
         standing_hip_y = float(np.nanmedian(hy)) if np.isfinite(hy).any() else 0.5
+    if facing is None:
+        score = facing_score(lm, image_size, min_visibility, max_shoulder_width)
+        facing = track_facing(score, facing_threshold)
     t_s = np.asarray(t_ms, dtype=np.float64) / 1000.0
     return {
-        "joints_norm": normalize_joints(lm, image_size, scale, joints),
+        "joints_norm": normalize_joints(lm, image_size, scale, joints, facing),
         "vis": lm[..., list(joints), VIS],
-        "root_vel": root_velocity(lm, t_s, image_size, scale),
+        "root_vel": root_velocity(lm, t_s, image_size, scale, facing),
         "root_height": root_height(lm, scale, standing_hip_y),
-        "head_offset_hip": head_offset(lm, image_size, scale, "hip", mirror, head_points),
-        "head_offset_shoulder": head_offset(lm, image_size, scale, "shoulder", mirror, head_points),
+        "head_offset": head_offset(lm, image_size, scale, facing),
+        "facing": np.broadcast_to(np.asarray(facing), torso.shape),
         "ankle_lift": ankle_lift(lm, scale),
         "torso_len": torso,
         "scale": np.asarray(scale),
@@ -177,34 +228,23 @@ def normalize_sequence(
 
 @dataclass
 class FeatureConfig:
-    """Abschnitt ``preprocessing`` (+ ``locomotion.reference/head_points``, ``camera.mirror``)."""
+    """Abschnitt ``preprocessing`` in config.yml."""
 
     joint_set: str = "body"
     min_visibility: float = 0.5
     scale_ema_alpha: float = 0.02
     upright_tolerance: float = 0.15
     calm_velocity: float = 0.5
+    facing_threshold: float = 0.1
+    max_shoulder_width: float = 0.6
     one_euro: dict[str, float] = field(
         default_factory=lambda: {"min_cutoff": 1.5, "beta": 0.05, "d_cutoff": 1.0}
     )
-    reference: str = "hip"
-    head_points: tuple[int, ...] = HEAD
-    mirror: bool = True
 
     @classmethod
-    def from_config(cls, cfg: dict[str, Any] | None) -> FeatureConfig:
-        cfg = cfg or {}
-        pre = dict(cfg.get("preprocessing") or {})
-        loco = cfg.get("locomotion") or {}
+    def from_dict(cls, d: dict[str, Any] | None) -> FeatureConfig:
         known = {f.name for f in fields(cls)}
-        values = {k: v for k, v in pre.items() if k in known and v is not None}
-        if loco.get("reference"):
-            values["reference"] = loco["reference"]
-        if loco.get("head_points"):
-            values["head_points"] = tuple(loco["head_points"])
-        if "mirror" in (cfg.get("camera") or {}):
-            values["mirror"] = bool(cfg["camera"]["mirror"])
-        return cls(**values)
+        return cls(**{k: v for k, v in (d or {}).items() if k in known and v is not None})
 
 
 @dataclass
@@ -213,31 +253,33 @@ class Calibration:
 
     torso_len: float  # L0 in Bildhöhen (aspektkorrigiert)
     hip_y: float  # Standhöhe der Hüftmitte (normierte Bild-y)
-    head_baseline_hip: float = 0.0  # Kopfversatz im ruhigen Stand in L0, Referenz Hüfte
-    head_baseline_shoulder: float = 0.0  # … Referenz Schulter
+    head_baseline: float = 0.0  # Kopfversatz im ruhigen Stand in L0 (+ = Kopf vor der Hüfte)
+    facing: int = 1  # Blickrichtung beim Kalibrieren (ungespiegeltes Bild)
     ts_ns: int = 0
     n_frames: int = 0
 
     def to_dict(self) -> dict[str, float | int]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
-    def baseline(self, reference: str) -> float:
-        return self.head_baseline_hip if reference == "hip" else self.head_baseline_shoulder
-
 
 @dataclass
 class Measurement:
-    """Rohgrößen eines Frames, die Kalibrierung und Merkmale gemeinsam brauchen."""
+    """Rohgrößen eines Frames, die Kalibrierung und Merkmale gemeinsam brauchen.
+
+    Waagerechte Größen (``hip_vel``, ``head_dx``) liegen schon in Blickrichtung ``facing``.
+    """
 
     valid: bool
     ts_ns: int
+    facing: int = 1  # Blickrichtung nach Hysterese (ungespiegeltes Bild)
+    facing_score: float = float("nan")
     torso_len: float = float("nan")  # aktuelle Rumpflänge (Bildhöhen)
     hip: np.ndarray = field(default_factory=lambda: np.full(2, np.nan))  # aspektkorrigiert
     hip_y: float = float("nan")  # Hüftmitte, normierte Bild-y
-    hip_vel: np.ndarray = field(default_factory=lambda: np.full(2, np.nan))  # Bildhöhen/s, y oben
-    head_dx_hip: float = float("nan")  # Kopf − Hüfte (Anzeige-Orientierung), Bildhöhen
-    head_dx_shoulder: float = float("nan")  # Kopf − Schultermitte, Bildhöhen
-    upright: bool = False
+    hip_vel: np.ndarray = field(default_factory=lambda: np.full(2, np.nan))  # Bildhöhen/s
+    head_dx: float = float("nan")  # Kopf − Hüfte in Blickrichtung, Bildhöhen
+    tilt: float = float("nan")  # Rumpfneigung |dx/dy| Schulter−Hüfte (0 = aufrecht)
+    profile: bool = False  # steht seitlich zur Kamera (Blickrichtung eindeutig)
 
     @property
     def t_s(self) -> float:
@@ -256,6 +298,7 @@ class FeatureExtractor:
         self.cfg = cfg or FeatureConfig()
         self.joints = JOINT_SETS.get(self.cfg.joint_set, JOINT_SETS["body"])
         self.calibration: Calibration | None = None
+        self.facing = 1  # bis die Pose eindeutig ist (wie track_facing offline)
         self._scale = Ema(self.cfg.scale_ema_alpha)
         self._hip_y0 = Ema(self.cfg.scale_ema_alpha)
         self._speed = Ema(0.3)  # geglättete Hüftgeschwindigkeit für „ruhig“ (Rohwert zittert)
@@ -280,26 +323,30 @@ class FeatureExtractor:
         t_s = ts_ns / 1e9
         if not valid:
             self._prev_hip, self._prev_t = None, None
-            return Measurement(False, int(ts_ns))
+            return Measurement(False, int(ts_ns), self.facing)
+        cfg = self.cfg
+        score = float(facing_score(lm_img, image_size, cfg.min_visibility, cfg.max_shoulder_width))
+        self.facing = next_facing(self.facing, score, cfg.facing_threshold)
         xy = aspect_xy(lm_img, image_size)
         hip, sh = hip_mid(xy), shoulder_mid(xy)
         vec = sh - hip
         vel = np.full(2, np.nan)
         if self._prev_hip is not None and self._prev_t is not None and t_s > self._prev_t:
             vel = (hip - self._prev_hip) / (t_s - self._prev_t)
-            vel[1] *= -1.0
+            vel *= (self.facing, -1.0)  # x in Blickrichtung, y nach oben
         self._prev_hip, self._prev_t = hip, t_s
-        mirror, pts = self.cfg.mirror, self.cfg.head_points
         return Measurement(
             valid=True,
             ts_ns=int(ts_ns),
+            facing=self.facing,
+            facing_score=score,
             torso_len=float(np.linalg.norm(vec)),
             hip=hip,
             hip_y=float(hip_mid(np.asarray(lm_img, np.float64))[1]),
             hip_vel=vel,
-            head_dx_hip=float(head_offset(lm_img, image_size, 1.0, "hip", mirror, pts)),
-            head_dx_shoulder=float(head_offset(lm_img, image_size, 1.0, "shoulder", mirror, pts)),
-            upright=bool(abs(vec[0]) <= self.cfg.upright_tolerance * abs(vec[1])),
+            head_dx=float(head_offset(lm_img, image_size, 1.0, self.facing)),
+            tilt=float(abs(vec[0]) / max(abs(vec[1]), 1e-9)),
+            profile=bool(abs(score) >= cfg.facing_threshold),
         )
 
     def features(
@@ -312,39 +359,37 @@ class FeatureExtractor:
             return self._invalid(m, frame_idx)
         speed = self._speed.update(m.speed, m.t_s) if np.isfinite(m.speed) else float("nan")
         calibrated = self.calibration is not None
+        upright = m.tilt <= self.cfg.upright_tolerance
         if calibrated:
             # Rumpflänge/Standhöhe nur im ruhigen, aufrechten Stand langsam nachführen –
             # sonst würde z. B. Ducken „wegnormalisiert“.
             near = abs(m.torso_len / self._scale.value - 1.0) < self.cfg.upright_tolerance
             calm = np.isfinite(speed) and speed < self.cfg.calm_velocity
-            if m.upright and calm and near:
+            if upright and calm and near:
                 self._scale.update(m.torso_len, m.t_s)
                 self._hip_y0.update(m.hip_y, m.t_s)
             scale, hip_y0 = self._scale.value, self._hip_y0.value
         else:
             scale, hip_y0 = m.torso_len, m.hip_y
-        vel = np.nan_to_num(m.hip_vel) / scale
-        off_hip, off_sh = m.head_dx_hip / scale, m.head_dx_shoulder / scale
+        joints = normalize_joints(lm_img, image_size, scale, self.joints, m.facing)
         smooth = self._display_filter(np.asarray(lm_img[:, :2], np.float64), m.t_s)
         return {
             "valid": True,
             "calibrated": calibrated,
             "ts_ns": m.ts_ns,
             "frame_idx": int(frame_idx),
-            "joints_norm": normalize_joints(lm_img, image_size, scale, self.joints).astype(
-                np.float32
-            ),
+            "facing": m.facing,
+            "facing_score": m.facing_score,
+            "joints_norm": joints.astype(np.float32),
             "vis": np.asarray(lm_img[list(self.joints), VIS], np.float32),
-            "root_vel": vel.astype(np.float32),
+            "root_vel": (np.nan_to_num(m.hip_vel) / scale).astype(np.float32),
             "root_height": float(root_height(lm_img, scale, hip_y0)),
-            "head_offset": off_hip if self.cfg.reference == "hip" else off_sh,
-            "head_offset_hip": off_hip,
-            "head_offset_shoulder": off_sh,
-            "ankle_lift": float(ankle_lift(lm_img, scale, self.cfg.min_visibility)),
+            "head_offset": m.head_dx / scale,
+            "ankle_lift": float(ankle_lift(lm_img, scale)),
             "torso_len": m.torso_len,
             "torso_len_px": m.torso_len * float(image_size[1]),
             "scale": float(scale),
-            "upright": m.upright,
+            "upright": upright,
             "lm_smooth": smooth.astype(np.float32),
         }
 
@@ -356,13 +401,13 @@ class FeatureExtractor:
             "calibrated": self.calibration is not None,
             "ts_ns": m.ts_ns,
             "frame_idx": int(frame_idx),
+            "facing": m.facing,
+            "facing_score": nan,
             "joints_norm": np.full((n, 2), np.nan, np.float32),
             "vis": np.zeros(n, np.float32),
             "root_vel": np.zeros(2, np.float32),
             "root_height": nan,
             "head_offset": nan,
-            "head_offset_hip": nan,
-            "head_offset_shoulder": nan,
             "ankle_lift": nan,
             "torso_len": nan,
             "torso_len_px": nan,

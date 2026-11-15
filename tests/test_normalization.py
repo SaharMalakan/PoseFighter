@@ -72,14 +72,54 @@ def test_vectorized_sequence_matches_frames():
     assert feats["root_height"][-1] > feats["root_height"][0]
 
 
-def test_head_offset_sign_mirrored(stand):
+def test_head_offset_in_facing_direction(stand):
     lm = stand.copy()
-    lm[list(L.HEAD), 0] -= 0.03  # Kopf zur anatomisch rechten Seite (ungespiegelt: kleineres x)
+    lm[list(L.HEAD), 0] += 0.03  # Kopf im Bild nach rechts = in Blickrichtung (yaw 0)
     s = _scale(lm)
     expected = 0.03 * SIZE[0] / SIZE[1] / s  # in Rumpflängen, aspektkorrigiert
-    assert N.head_offset(lm, SIZE, s, "hip", mirror=True) == pytest.approx(expected)  # rechts
-    assert N.head_offset(lm, SIZE, s, "hip", mirror=False) == pytest.approx(-expected)
-    assert N.head_offset(stand, SIZE, s, "shoulder") == pytest.approx(0.0, abs=1e-6)
+    assert N.head_offset(lm, SIZE, s, facing=1) == pytest.approx(expected)  # vorgelehnt
+    assert N.head_offset(lm, SIZE, s, facing=-1) == pytest.approx(-expected)
+    assert N.head_offset(stand, SIZE, s) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_facing_score_profile_and_frontal():
+    right = N.facing_score(standing_pose(yaw_deg=0), SIZE)
+    left = N.facing_score(standing_pose(yaw_deg=180), SIZE)
+    frontal = N.facing_score(standing_pose(yaw_deg=90), SIZE)
+    assert right > 0.2 and left == pytest.approx(-right, abs=1e-4)
+    assert np.isnan(frontal)  # frontal: Blickrichtung unbestimmt
+    nose_out = standing_pose(yaw_deg=90)
+    nose_out[L.NOSE, 0] += 0.03  # frontal, Kopf leicht gedreht: trotzdem unbestimmt
+    assert np.isnan(N.facing_score(nose_out, SIZE))
+    # abgewandte Seite verdeckt (Profil): die sichtbare Seite reicht
+    hidden = standing_pose()
+    hidden[[i for i in range(33) if L.is_left(i)], 3] = 0.1
+    assert N.facing_score(hidden, SIZE) > 0.2
+    assert np.isnan(N.facing_score(standing_pose(visibility=0.1), SIZE))
+
+
+def test_track_facing_hysteresis():
+    scores = np.array([0.3, 0.05, -0.05, np.nan, -0.3, 0.0, 0.09, 0.3])
+    np.testing.assert_array_equal(N.track_facing(scores, 0.1), [1, 1, 1, 1, -1, -1, -1, 1])
+    assert N.next_facing(-1, 0.05, 0.1) == -1  # beim Umdrehen (frontal) bleibt die alte
+
+
+def test_features_are_independent_of_facing():
+    """Gleiche Bewegung, Person schaut im Bild nach rechts bzw. links → gleiche Merkmale."""
+    t_ms = np.arange(4) * 33.3
+    feats = []
+    for yaw in (0, 180):
+        seq = np.stack([standing_pose(yaw_deg=yaw, lean=0.1 * i, dx=0.01 * i) for i in range(4)])
+        feats.append(N.normalize_sequence(seq, t_ms, SIZE, scale=0.28, standing_hip_y=0.56))
+    a, b = feats
+    np.testing.assert_array_equal(a["facing"], [1] * 4)
+    np.testing.assert_array_equal(b["facing"], [-1] * 4)
+    np.testing.assert_allclose(a["joints_norm"], b["joints_norm"], atol=1e-5)
+    np.testing.assert_allclose(a["head_offset"], b["head_offset"], atol=1e-5)
+    assert a["head_offset"][-1] == pytest.approx(0.3, abs=0.01)  # vorgelehnt
+    # Hüfte wandert bei yaw 0 vorwärts, bei yaw 180 (gleiches dx) rückwärts
+    assert a["root_vel"][1, 0] > 0 > b["root_vel"][1, 0]
+    assert a["joints_norm"][0, 0, 0] > 0  # Nase vor der Hüfte
 
 
 def test_ankle_lift_and_root_height(stand):
@@ -101,19 +141,21 @@ def _run_stream(seq, ext, t0_ns=0, dt_ns=33_333_333):
 
 
 def test_streaming_matches_offline_with_calibration():
-    seq = np.stack([standing_pose(dx=0.002 * np.sin(i / 3)) for i in range(30)])
+    # Person schaut nach links (yaw 180): die Blickrichtung muss live wie offline folgen
+    seq = np.stack(
+        [standing_pose(dx=0.002 * np.sin(i / 3), yaw_deg=180, lean=0.1) for i in range(30)]
+    )
     scale = _scale(seq[0])
-    ext = FeatureExtractor(FeatureConfig(reference="hip", mirror=True))
+    ext = FeatureExtractor(FeatureConfig())
     ext.set_calibration(Calibration(torso_len=scale, hip_y=0.56))
     stream = _run_stream(seq, ext)
     offline = N.normalize_sequence(
         seq, np.arange(30) * 33.333333, SIZE, scale=scale, standing_hip_y=0.56
     )
-    for i in (1, 15, 29):
+    for i in (0, 1, 15, 29):
+        assert stream[i]["facing"] == offline["facing"][i] == -1
         np.testing.assert_allclose(stream[i]["joints_norm"], offline["joints_norm"][i], atol=1e-5)
-        assert stream[i]["head_offset_hip"] == pytest.approx(
-            offline["head_offset_hip"][i], abs=1e-6
-        )
+        assert stream[i]["head_offset"] == pytest.approx(offline["head_offset"][i], abs=1e-6)
         np.testing.assert_allclose(stream[i]["root_vel"], offline["root_vel"][i], atol=1e-3)
 
 

@@ -1,14 +1,16 @@
-"""Laufen per seitlicher Kopfneigung („Head Lean“) – regelbasiert, nicht durch das Netz.
+"""Laufen per Vor-/Zurücklehnen („Head Lean“) – regelbasiert, nicht durch das Netz.
 
-Kurz neigen und zurück = **Klick** (``move_tap`` für genau einen Frame), geneigt halten =
-**durchgehend laufen** (``move_hold``). Kopf nach rechts im gespiegelten Bild (so wie sich
-die Person selbst sieht) = +1.
+Die Kamera steht seitlich, die Person im Profil. Gemessen wird der Kopfversatz zur Hüfte in
+Blickrichtung (``features.head_offset``): vorlehnen = +1 (vor), zurücklehnen = −1 (zurück).
+Kurz lehnen und zurück = **Klick** (``move_tap`` für genau einen Frame), gelehnt halten =
+**durchgehend laufen** (``move_hold``). Welche Bildschirmrichtung das ist, hängt von der
+Blickrichtung ab: :func:`screen_direction`.
 
 Zustandsautomat mit Hysterese pro Richtung::
 
     NEUTRAL --|d| > enter--> PENDING(dir) --zurück vor hold_after_s--> Klick, NEUTRAL
                                   |
-                                  +--nach hold_after_s noch geneigt--> HOLD(dir)
+                                  +--nach hold_after_s noch gelehnt--> HOLD(dir)
     HOLD --|d| < exit--> NEUTRAL (kein zusätzlicher Klick)
 
 ``d`` = Kopfversatz minus persönliche Baseline (in Rumpflängen), One-Euro-geglättet.
@@ -32,7 +34,6 @@ class LocomotionConfig:
     """Abschnitt ``locomotion`` in config.yml (``gate`` als verschachteltes Dict)."""
 
     mode: str = "head_lean"
-    reference: str = "hip"
     enter_threshold: float = 0.30
     exit_threshold: float = 0.18
     hold_after_s: float = 0.30
@@ -46,10 +47,9 @@ class LocomotionConfig:
     gate_ankle_lift: float = 0.35
     gate_root_vel_y: float = 1.5
     gate_release_s: float = 0.25
-    invert: bool = False
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any] | None, **overrides: Any) -> LocomotionConfig:
+    def from_dict(cls, d: dict[str, Any] | None) -> LocomotionConfig:
         d = dict(d or {})
         gate = d.pop("gate", None) or {}
         values: dict[str, Any] = {}
@@ -61,7 +61,6 @@ class LocomotionConfig:
             values["gate_release_s"] = gate["release_s"]
         known = {f.name for f in fields(cls)}
         values.update({k: v for k, v in d.items() if k in known and v is not None})
-        values.update(overrides)
         return cls(**values)
 
 
@@ -69,13 +68,13 @@ class LocomotionConfig:
 class LocomotionOutput:
     """Ergebnis eines Frames."""
 
-    move_hold: int = 0  # −1/0/+1: durchgehend (gehaltenes Steuerkreuz)
-    move_tap: int = 0  # −1/0/+1: Ereignis für genau einen Frame (Controller drückt tap_press_ms)
+    move_hold: int = 0  # +1 vor / −1 zurück / 0: durchgehend (gehaltenes Steuerkreuz)
+    move_tap: int = 0  # +1/−1/0: Ereignis für genau einen Frame (Controller drückt tap_press_ms)
     state: str = NEUTRAL
     offset: float = float("nan")  # geglättetes d (ohne Baseline), Rumpflängen
     raw_offset: float = float("nan")  # ungeglättetes d
     lean_duration_s: float = 0.0
-    direction: int = 0  # Richtung der laufenden Neigung (PENDING/HOLD)
+    direction: int = 0  # Richtung des laufenden Lehnens (PENDING/HOLD)
     event: str | None = None  # tap | hold_start | hold_end | cancel – für HUD/Statistik
     gate_active: bool = False
     baseline: float = 0.0
@@ -88,8 +87,19 @@ def _sign(x: float) -> int:
     return 1 if x > 0 else -1
 
 
+def screen_direction(direction: int, facing: int, mirror: bool = True) -> int:
+    """vor/zurück (+1/−1) → rechts/links (+1/−1) im Anzeigebild.
+
+    ``facing`` ist die Blickrichtung im ungespiegelten Kamerabild (``features.facing``). Die
+    gespiegelte Anzeige stimmt mit den Richtungen auf dem Spielbildschirm überein, wenn die
+    Kamera neben dem Bildschirm steht – so drückt Teil 3 das Steuerkreuz (Spiegelprinzip,
+    siehe docs/entscheidungen.md).
+    """
+    return int(direction) * int(facing) * (-1 if mirror else 1)
+
+
 class HeadLeanController:
-    """Zustandsautomat für Klick/Halten per Kopfneigung (ein Controller pro Referenz)."""
+    """Zustandsautomat für Klick/Halten per Vor-/Zurücklehnen."""
 
     def __init__(self, cfg: LocomotionConfig | None = None) -> None:
         self.cfg = cfg or LocomotionConfig()
@@ -136,7 +146,7 @@ class HeadLeanController:
         ankle_lift: float = 0.0,
         root_vel_y: float = 0.0,
     ) -> LocomotionOutput:
-        """Ein Frame. ``head_offset`` in Rumpflängen (Anzeige-Orientierung, ohne Baseline)."""
+        """Ein Frame. ``head_offset`` in Rumpflängen (in Blickrichtung, ohne Baseline)."""
         cfg = self.cfg
         if cfg.mode == "off":
             self.reset()
@@ -150,8 +160,6 @@ class HeadLeanController:
             return LocomotionOutput(baseline=self.baseline)
 
         raw = float(head_offset) - self.baseline
-        if cfg.invert:
-            raw = -raw
         d = float(self._filter(raw, t_s))
 
         gate_now = (
@@ -171,8 +179,8 @@ class HeadLeanController:
             if abs(d) > enter and not gated:
                 self._start_pending(_sign(d), t_s)
             elif abs(d) < exit_ and not gated:
-                # Haltungsdrift ausgleichen – nur in der Ausgangsposition, damit eine
-                # gehaltene Neigung nicht „wegkalibriert“ wird.
+                # Haltungsdrift ausgleichen – nur in der Ausgangsposition, damit ein
+                # gehaltenes Lehnen nicht „wegkalibriert“ wird.
                 self._baseline.update(float(head_offset), t_s)
         elif self.state == PENDING:
             if gated:
@@ -180,7 +188,7 @@ class HeadLeanController:
                 self.state, self.direction = NEUTRAL, 0
                 self._press_until = -1.0
             elif abs(d) > enter and _sign(d) == -self.direction:
-                tap, event = self._finish_tap(t_s)  # direkt über die Mitte: alter Neiger = Klick
+                tap, event = self._finish_tap(t_s)  # direkt über die Mitte: altes Lehnen = Klick
                 self._start_pending(_sign(d), t_s)
             elif abs(d) < exit_:
                 tap, event = self._finish_tap(t_s)
@@ -230,7 +238,7 @@ class HeadLeanController:
             self._press_until = t_s + self.cfg.tap_press_ms / 1000.0
 
     def _finish_tap(self, t_s: float) -> tuple[int, str | None]:
-        """Klick am Ende eines kurzen Neigers (entprellt über ``min_tap_gap_s``)."""
+        """Klick am Ende eines kurzen Lehnens (entprellt über ``min_tap_gap_s``)."""
         if t_s - self._last_tap_t < self.cfg.min_tap_gap_s:
             return 0, None
         self._last_tap_t = t_s

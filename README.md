@@ -1,7 +1,7 @@
 # PoseFighter
 
 Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen (HSD, Data Science & AI).
-Eine normale Webcam erkennt per MediaPipe 33 Körperpunkte; Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen, Laufen links/rechts steuert eine seitliche Kopfneigung („Head Lean“) regelbasiert.
+Eine normale Webcam steht seitlich zur Person (Profil) und erkennt per MediaPipe 33 Körperpunkte. Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen. Das Laufen vor/zurück steuert regelbasiert ein Vor-/Zurücklehnen des Oberkörpers („Head Lean“).
 Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
 **Stand:** Teil 1 umgesetzt (M0–M7). Teil 2 (Training) und Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
@@ -41,7 +41,7 @@ Hinweise: Nur Windows/AMD64 (MediaPipe hat keine ARM-Wheels). `pyproject.toml` e
 | Setup-Check | `uv run python scripts/check_setup.py --no-camera` · `--list-cameras` · `--snapshot` · `--benchmark` |
 | Tests / Lint | `uv run pytest` · `uv run ruff check .` · `uv run ruff format .` |
 
-Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_index 1`, `--camera.exposure -5`, `--pose.model lite|full|heavy`, `--pose.num_poses 2`, `--pose.roi_x 0.2 0.8`, `--locomotion.reference hip|shoulder`, `--locomotion.early_press true`, `--locomotion.enter_threshold 0.3`, `--engine.speed 4`, `--overlay.replay_realtime false`.
+Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_index 1`, `--camera.exposure -5`, `--pose.model lite|full|heavy`, `--pose.num_poses 2`, `--pose.roi_x 0.2 0.8`, `--locomotion.early_press true`, `--locomotion.enter_threshold 0.3`, `--engine.speed 4`, `--overlay.replay_realtime false`.
 
 ## Tasten
 
@@ -55,7 +55,7 @@ Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_i
 | 1 – 5 | Geschwindigkeit (5 = Echtzeit, Standard) |
 | Esc | Beenden (Aufnahmen gehen nicht verloren) |
 
-Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein-/ausblenden (bleibt gespeichert). Menü **Canvas**: Fenster „Locomotion“ (Verlauf der Kopfneigung, beide Referenzen).
+Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein-/ausblenden (bleibt gespeichert). Menü **Canvas**: Fenster „Locomotion“ (Verlauf des Kopfversatzes d mit Schwellen und Klicks).
 
 **Review-Tool:**
 
@@ -72,11 +72,12 @@ Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein
 
 ## Spielfläche und Kamera
 
-- Laptop-Kamera auf **Brusthöhe**, Person **2,5–3,5 m** entfernt, **ganzer Körper von Kopf bis Fuß im Bild** (das HUD warnt „FÜSSE NICHT IM BILD“).
-- Mitte der Spielfläche (ca. 2 × 2 m) am Boden markieren; die Person steht zum Laufen in der Mitte und neigt nur den Kopf.
-- Helles, gleichmäßiges Licht von vorne. Bei wenig Licht senkt die Auto-Belichtung die Bildrate (gemessen 16,7 statt 30 FPS) – dann mehr Licht oder `--camera.exposure -5`.
+- Laptop auf **Brusthöhe**, **seitlich** zur Person: Sie steht im Profil zur Kamera, **2,5–3,5 m** entfernt, **ganzer Körper von Kopf bis Fuß im Bild** (das HUD warnt „FÜSSE NICHT IM BILD“). Den Kopf zum Bildschirm drehen ist erlaubt.
+- Mitte der Spielfläche (ca. 2 × 2 m) am Boden markieren; die Person bleibt zum Laufen in der Mitte und lehnt nur den Oberkörper.
+- Helles, gleichmäßiges Licht auf die der Kamera zugewandte Seite. Bei wenig Licht senkt die Auto-Belichtung die Bildrate (gemessen 16,7 statt 30 FPS) – dann mehr Licht oder `--camera.exposure -5`.
 - Zuschauer seitlich ausblenden: `--pose.roi_x 0.2 0.8` (nur der mittlere Bildstreifen wird ausgewertet).
-- Laufen: Kopf kurz zur Seite neigen und zurück = ein Schritt (Klick), geneigt halten = laufen. Nach dem Betreten 2 s ruhig und gerade stehen (Kalibrierung, auch automatisch nach Besucherwechsel).
+- Laufen: Oberkörper kurz nach vorne bzw. hinten lehnen und zurück = ein Schritt (Klick), gelehnt halten = laufen. Nach dem Betreten 2 s seitlich zur Kamera in Kampfhaltung ruhig stehen (Kalibrierung, auch automatisch nach Besucherwechsel); diese Haltung ist der Nullpunkt fürs Lehnen.
+- Street Fighter: Die Person schaut wie ihre Figur zum Gegner; springt die Figur über den Gegner, dreht sich die Person mit um (Blickrichtung wird automatisch erkannt). Zurücklehnen = zurück = Blocken. Empfohlen: Steuerungsart „Modern“ (siehe `docs/entscheidungen.md`).
 
 ## Aufbau
 

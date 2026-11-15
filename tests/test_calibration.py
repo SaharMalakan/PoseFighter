@@ -28,7 +28,8 @@ def test_calibrates_after_two_seconds_still():
     expected_l0 = float(torso_length(aspect_xy(standing_pose(), SIZE)))
     assert cal.result.torso_len == pytest.approx(expected_l0, rel=0.01)
     assert cal.result.hip_y == pytest.approx(0.56, abs=0.002)
-    assert abs(cal.result.head_baseline_hip) < 0.02
+    assert abs(cal.result.head_baseline) < 0.02
+    assert cal.result.facing == 1
 
 
 def test_calibrates_despite_realistic_jitter():
@@ -46,12 +47,27 @@ def test_calibrates_despite_realistic_jitter():
     assert cal.state == DONE and changed.index(True) <= 66
 
 
-def test_baseline_captures_personal_tilt():
+@pytest.mark.parametrize("yaw", [0, 180])
+def test_baseline_captures_personal_posture_in_facing_direction(yaw):
     cal, ext = Calibrator(), FeatureExtractor()
-    tilted = standing_pose()
-    tilted[list(L.HEAD), 0] -= 0.01  # Person steht mit leicht schiefem Kopf
-    _feed(cal, ext, [tilted] * 70)
-    assert cal.result.head_baseline_hip > 0.05
+    _feed(cal, ext, [standing_pose(yaw_deg=yaw, lean=0.1)] * 70)  # Kopf leicht vorne
+    assert cal.result.head_baseline == pytest.approx(0.1, abs=0.01)
+    assert cal.result.facing == (1 if yaw == 0 else -1)
+
+
+def test_fighting_stance_is_the_baseline_but_bending_over_is_not():
+    cal, ext = Calibrator(), FeatureExtractor()
+    _feed(cal, ext, [standing_pose(lean=0.25)] * 70)  # Kampfhaltung: Kopf 0,25 vor der Hüfte
+    assert cal.result.head_baseline == pytest.approx(0.25, abs=0.01)
+    cal, ext = Calibrator(), FeatureExtractor()
+    _feed(cal, ext, [standing_pose(lean=0.8)] * 90)  # vornübergebeugt (z. B. Schuh binden)
+    assert cal.result is None and "vorbeugen" in cal.message
+
+
+def test_frontal_stance_asks_for_profile():
+    cal, ext = Calibrator(), FeatureExtractor()
+    _feed(cal, ext, [standing_pose(yaw_deg=90)] * 90)  # Gesicht zur Kamera
+    assert cal.result is None and "seitlich" in cal.message
 
 
 def test_moving_restarts_collection():

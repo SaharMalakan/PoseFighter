@@ -19,7 +19,7 @@ import yaml
 from posefighter.paths import resolve_path
 
 MODES = ("clips", "sequence", "free")
-_SIDE_VARIANT = re.compile(r"^(left|right)_(\w+)$")
+_DIR_VARIANT = re.compile(r"^(forward|back)_(\w+)$")
 
 
 @dataclass
@@ -88,9 +88,9 @@ class Protocol:
 
 
 def variant_extra(label: str, variant: str | None) -> dict[str, str]:
-    """Zusatzfelder aus Varianten der Form ``<seite>_<typ>``, z. B. lean ``left_tap`` →
-    ``{"lean_dir": "left", "lean_type": "tap"}``."""
-    m = _SIDE_VARIANT.match(variant or "")
+    """Zusatzfelder aus Varianten der Form ``<richtung>_<typ>``, z. B. lean ``forward_tap`` →
+    ``{"lean_dir": "forward", "lean_type": "tap"}``."""
+    m = _DIR_VARIANT.match(variant or "")
     if not m:
         return {}
     return {f"{label}_dir": m.group(1), f"{label}_type": m.group(2)}

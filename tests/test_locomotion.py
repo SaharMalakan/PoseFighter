@@ -1,4 +1,4 @@
-"""Laufsteuerung per Kopfneigung: synthetische Verläufe von d (Rumpflängen)."""
+"""Laufsteuerung per Vor-/Zurücklehnen: synthetische Verläufe von d (Rumpflängen)."""
 
 import itertools
 
@@ -14,9 +14,10 @@ from posefighter.core.locomotion import (
     PENDING,
     HeadLeanController,
     LocomotionConfig,
+    screen_direction,
 )
 from posefighter.core.normalization import FeatureExtractor
-from posefighter.core.synthetic import DEMO_SEGMENTS, Segment, frames, lean, standing_pose
+from posefighter.core.synthetic import DEMO_SEGMENTS, frames, standing_pose
 
 FPS = 30.0
 NO_SMOOTH = {"min_cutoff": 1e3, "beta": 0.0, "d_cutoff": 1.0}  # Filter praktisch aus
@@ -83,14 +84,14 @@ def test_fast_alternation_and_tap_gap():
     assert taps(outs) == [1, 1]
 
 
-def test_direct_switch_left_to_right():
+def test_direct_switch_back_to_forward():
     outs = run(make(), profile((0, 0.3), (-0.5, 0.15), (0.5, 0.15), (0, 0.3)))
     assert taps(outs) == [-1, 1]
     outs = run(make(), profile((0, 0.3), (-0.5, 1.0), (0.5, 1.0), (0, 0.3)))
     holds = [o.move_hold for o in outs]
     assert -1 in holds and 1 in holds
-    i_last_left = max(i for i, h in enumerate(holds) if h == -1)
-    assert holds[i_last_left + 1] in (0, 1)  # kein Hängenbleiben
+    i_last_back = max(i for i, h in enumerate(holds) if h == -1)
+    assert holds[i_last_back + 1] in (0, 1)  # kein Hängenbleiben
 
 
 def test_early_press_presses_immediately_and_min_press_time():
@@ -128,18 +129,27 @@ def test_external_gate():
     assert taps(run(ctrl, profile((0, 0.3), (0.5, 0.2), (0, 0.3)), t0=5.0)) == [1]
 
 
-def test_mirroring_head_right_in_display_is_plus_one():
+@pytest.mark.parametrize("yaw", [0, 180])  # Blick im Bild nach rechts bzw. links
+def test_forward_lean_is_plus_one_for_both_facings(yaw):
     ext, cal, ctrl = FeatureExtractor(), Calibrator(), make()
     outs = []
-    seq = [standing_pose()] * 70 + [lean(standing_pose(), 0.5, +1)] * 6 + [standing_pose()] * 10
-    for i, lm in enumerate(seq):
+    stand, forward = standing_pose(yaw_deg=yaw), standing_pose(yaw_deg=yaw, lean=0.5)
+    for i, lm in enumerate([stand] * 70 + [forward] * 6 + [stand] * 10):
         m = ext.measure(lm, True, int(i * 1e9 / FPS), (1280, 720))
         if cal.update(m, True):
             ext.set_calibration(cal.result)
-            ctrl.set_baseline(cal.result.head_baseline_hip, m.t_s)
+            ctrl.set_baseline(cal.result.head_baseline, m.t_s)
         f = ext.features(lm, m, i, (1280, 720))
-        outs.append(ctrl.update(m.t_s, f["head_offset_hip"], calibrated=cal.result is not None))
+        outs.append(ctrl.update(m.t_s, f["head_offset"], calibrated=cal.result is not None))
     assert taps(outs) == [1]
+
+
+def test_screen_direction_follows_facing():
+    # Blick im ungespiegelten Bild nach rechts = in der gespiegelten Anzeige nach links
+    assert screen_direction(+1, facing=1) == -1 and screen_direction(-1, facing=1) == 1
+    assert screen_direction(+1, facing=-1) == 1  # umgedreht: vor zeigt jetzt nach rechts
+    assert screen_direction(+1, facing=1, mirror=False) == 1
+    assert screen_direction(0, facing=-1) == 0
 
 
 def test_baseline_drifts_only_in_neutral():
@@ -175,8 +185,9 @@ def test_calibrating_and_off_give_zero():
 
 
 def test_end_to_end_synthetic_session():
-    """Synthetischer Ablauf: Klick rechts, Halten links, Schlag/Sprung/Tritt ohne Auslösen,
-    Abwesenheit → Neukalibrierung, Klick links (mit dem echten One-Euro-Filter)."""
+    """Synthetischer Ablauf im Profil: Klick vor, Halten zurück, Schlag/Sprung/Tritt ohne
+    Auslösen, Umdrehen (Blickrichtung wechselt, kein Laufen), Klick vor in die andere
+    Bildrichtung, Abwesenheit → Neukalibrierung, Klick zurück (echter One-Euro-Filter)."""
     ext, cal = FeatureExtractor(), Calibrator()
     ctrl = HeadLeanController(LocomotionConfig())
     # Segmentfenster [Start, Ende) in Sekunden
@@ -195,35 +206,39 @@ def test_end_to_end_synthetic_session():
         if cal.update(m, valid):
             ext.set_calibration(cal.result)
             if cal.result:
-                ctrl.set_baseline(cal.result.head_baseline_hip, m.t_s)
+                ctrl.set_baseline(cal.result.head_baseline, m.t_s)
         f = ext.features(lm, m, i, (1280, 720))
         out = ctrl.update(
             m.t_s,
-            f["head_offset_hip"],
+            f["head_offset"],
             pose_ok=valid,
             calibrated=cal.result is not None,
             ankle_lift=f["ankle_lift"],
             root_vel_y=float(f["root_vel"][1]),
         )
-        log.append((m.t_s, kind, out))
+        log.append((m.t_s, kind, out, f["facing"]))
 
     def in_lean(t_s: float, lean_seg) -> bool:  # Klick fällt beim Zurückkehren (Filterverzug)
         _, a, b = lean_seg
         return a <= t_s <= b + 0.25
 
-    tap_events = [(t_s, o.move_tap) for t_s, _, o in log if o.move_tap]
-    assert [d for _, d in tap_events] == [1, -1]  # kurz rechts, (lang links = Halten), kurz links
-    assert in_lean(tap_events[0][0], leans[0]) and in_lean(tap_events[1][0], leans[2])
-    hold_idx = [i for i, (_, _, o) in enumerate(log) if o.move_hold == -1]
-    assert len(hold_idx) / FPS >= 0.6  # langes Neigen → halten …
+    taps_ = [(t_s, o.move_tap, facing) for t_s, _, o, facing in log if o.move_tap]
+    assert [d for _, d, _ in taps_] == [1, 1, -1]  # vor, (lang zurück = Halten), vor, zurück
+    expected = [leans[0], *leans[2:]]
+    assert all(in_lean(t_s, lean) for (t_s, _, _), lean in zip(taps_, expected, strict=True))
+    # Nach dem Umdrehen zeigt „vor“ in die andere Bildrichtung
+    assert [screen_direction(d, facing) for _, d, facing in taps_[:2]] == [-1, 1]
+    hold_idx = [i for i, (_, _, o, _) in enumerate(log) if o.move_hold == -1]
+    assert len(hold_idx) / FPS >= 0.6  # langes Zurücklehnen → halten …
     assert hold_idx == list(range(hold_idx[0], hold_idx[-1] + 1))  # … ohne Unterbrechung
     assert all(in_lean(log[i][0], leans[1]) for i in hold_idx)
-    assert all(o.move_hold != 1 for _, _, o in log)
-    for kind in ("punch", "jump", "kick", "absent"):
-        assert all(o.move_hold == 0 and o.move_tap == 0 for _, k, o in log if k == kind), kind
-    assert any(o.state == GATED for _, k, o in log if k == "kick")
+    assert all(o.move_hold != 1 for _, _, o, _ in log)
+    for kind in ("punch", "jump", "kick", "turn", "absent"):
+        assert all(o.move_hold == 0 and o.move_tap == 0 for _, k, o, _ in log if k == kind), kind
+    assert any(o.state == GATED for _, k, o, _ in log if k == "kick")
     assert cal.count == 2  # Neukalibrierung nach der Abwesenheit
-    assert all(o.state in (PENDING, HOLD, NEUTRAL, GATED, CALIBRATING) for _, _, o in log)
+    assert cal.result.facing == -1  # neue Person schaut in die andere Richtung
+    assert all(o.state in (PENDING, HOLD, NEUTRAL, GATED, CALIBRATING) for _, _, o, _ in log)
 
 
 def test_config_from_dict_nested_gate():
@@ -234,10 +249,10 @@ def test_config_from_dict_nested_gate():
     assert cfg.gate_root_vel_y == 2.0 and cfg.gate_release_s == 0.1
 
 
-def test_segment_lean_amount_matches_offset():
+@pytest.mark.parametrize("yaw", [0, 180])
+def test_synthetic_lean_amount_matches_offset(yaw):
     ext = FeatureExtractor()
-    lm = lean(standing_pose(), 0.4, -1)
+    lm = standing_pose(yaw_deg=yaw, lean=-0.4)
     m = ext.measure(lm, True, 0, (1280, 720))
     f = ext.features(lm, m, 0, (1280, 720))
-    assert f["head_offset_hip"] == pytest.approx(-0.4, abs=0.03)
-    assert isinstance(Segment("stand", 1.0).kind, str)
+    assert f["head_offset"] == pytest.approx(-0.4, abs=0.03)

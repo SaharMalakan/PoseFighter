@@ -1,8 +1,8 @@
 """Erzeugt eine synthetische ``poseDetector``-Aufnahme (SignalHub-Pickle) für Replay ohne Kamera.
 
-Ablauf (30 FPS): 3 s ruhig stehen (Kalibrierung), kurz rechts neigen (Klick), lang links
-neigen (Halten), Schlag, Sprung, Tritt (Gating), 4 s Abwesenheit (Neukalibrierung), stehen,
-kurz links neigen.
+Ablauf (30 FPS, Person im Profil): 3 s ruhig stehen (Kalibrierung), kurz vorlehnen (Klick),
+lang zurücklehnen (Halten), Schlag, Sprung, Tritt (Gating), umdrehen (Blickrichtung wechselt),
+kurz vorlehnen, 4 s Abwesenheit (Neukalibrierung), stehen, kurz zurücklehnen.
 
     uv run python scripts/make_synthetic_recording.py [--out record/synthetic.pickle]
     uv run python main.py --mode replay --recorder.file record/synthetic.pickle

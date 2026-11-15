@@ -71,7 +71,7 @@ SMALL = {
     "defaults": {"pre_roll_s": 0.5, "duration_s": 1.0},
     "classes": {
         "punch": {"reps": 2, "variants": ["left", "right"], "instruction": "Schlag"},
-        "lean": {"reps": 2, "variants": ["left_tap", "right_hold"], "instruction": "Neigen"},
+        "lean": {"reps": 2, "variants": ["forward_tap", "back_hold"], "instruction": "Lehnen"},
     },
 }
 
@@ -90,7 +90,7 @@ def test_full_clip_session(tmp_path):
     assert abs(m["cue_frame"] - 0.5 * FPS) <= 1  # GO nach pre_roll
     assert m["fps_measured"] == pytest.approx(FPS, rel=0.02)
     assert m["calibration"]["torso_len"] == 0.28 and m["pose_model"] == "full"
-    assert metas[3]["lean_dir"] == "right" and metas[3]["lean_type"] == "hold"
+    assert metas[3]["lean_dir"] == "back" and metas[3]["lean_type"] == "hold"
     assert "detected_taps" in metas[2] and "git_commit" in m
     clip = load_clip(files[0])
     assert clip.lm_img.shape[1:] == (33, 5) and abs(len(clip) - 1.0 * FPS) <= 2
@@ -138,7 +138,7 @@ def test_sequence_session(tmp_path):
         "duration_s": 12,
         "cue_classes": ["punch", "lean"],
         "cue_interval_s": [1.5, 2.0],
-        "cue_variants": {"punch": ["left", "right"], "lean": ["left_tap", "right_hold"]},
+        "cue_variants": {"punch": ["left", "right"], "lean": ["forward_tap", "back_hold"]},
         "seed": 3,
     }
     col = _collector(tmp_path, proto, done_hold_s=0.5, ready_s=0.3)

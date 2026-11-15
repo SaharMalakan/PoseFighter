@@ -20,9 +20,10 @@ from posefighter.core.drawing import (
     YELLOW,
     draw_text,
     draw_text_centered,
+    text_size,
     to_pixels,
 )
-from posefighter.core.landmarks import head_center, hip_mid, shoulder_mid
+from posefighter.core.landmarks import head_center, hip_mid
 
 STATE_COLORS = {
     "neutral": WHITE,
@@ -40,8 +41,14 @@ DIM = (90, 90, 90)
 # ------------------------------------------------------------------------------------------
 
 
-def draw_lean_bar(g, loco: dict, size: tuple[int, int], value_range: float = 1.0) -> None:
-    """Horizontaler Neigungsbalken unten: Schwellen ±enter/±exit, Marker für das aktuelle d."""
+def draw_lean_bar(
+    g, loco: dict, size: tuple[int, int], ahead: int, value_range: float = 1.0
+) -> None:
+    """Horizontaler Lehnbalken unten: Schwellen ±enter/±exit, Marker für das aktuelle d.
+
+    ``ahead`` = Bildrichtung von „vor“ (±1, aus :func:`screen_direction`): Der Balken zeigt
+    dorthin, wohin die Person im Anzeigebild schaut.
+    """
     w, h = size
     s = h / 720.0
     cx, cy = w / 2, h - 58 * s
@@ -51,7 +58,7 @@ def draw_lean_bar(g, loco: dict, size: tuple[int, int], value_range: float = 1.0
     exit_ = float(loco.get("exit_threshold", 0.18))
 
     def px(v: float) -> float:
-        return cx + np.clip(v / value_range, -1.0, 1.0) * half
+        return cx + np.clip(ahead * v / value_range, -1.0, 1.0) * half
 
     g.rectangle(
         (cx - half - 70 * s, cy - 34 * s), (cx + half + 70 * s, cy + 30 * s), BLACK, -1, alpha=0.45
@@ -65,8 +72,10 @@ def draw_lean_bar(g, loco: dict, size: tuple[int, int], value_range: float = 1.0
         (-exit_, WHITE, 1),
     ):
         g.line((px(v), cy - bar_h - 6 * s), (px(v), cy + bar_h + 6 * s), color, max(1, int(t * s)))
-    draw_text(g, "LINKS", (cx - half - 66 * s, cy + 8 * s), 0.6 * s, WHITE, 2)
-    draw_text(g, "RECHTS", (cx + half + 8 * s, cy + 8 * s), 0.6 * s, WHITE, 2)
+    left, right = ("ZURÜCK", "VOR") if ahead > 0 else ("VOR", "ZURÜCK")
+    left_w, _ = text_size(left, 0.6 * s, 2)
+    draw_text(g, left, (cx - half - 8 * s - left_w, cy + 8 * s), 0.6 * s, WHITE, 2)
+    draw_text(g, right, (cx + half + 8 * s, cy + 8 * s), 0.6 * s, WHITE, 2)
     d = loco.get("offset")
     if d is not None and np.isfinite(d):
         color = STATE_COLORS.get(loco.get("state", "neutral"), WHITE)
@@ -79,14 +88,15 @@ def _arrow(cx: float, cy: float, s: float, direction: int) -> list[tuple[float, 
     return [(cx + direction * x * s, cy + y * s) for x, y in pts]
 
 
-def draw_lean_arrows(g, loco: dict, size: tuple[int, int], flash_dir: int = 0) -> None:
-    """Großer Pfeil ← ● →: gefüllt bei HOLD, aufblitzend bei Klick, Umriss bei PENDING."""
+def draw_lean_arrows(g, loco: dict, size: tuple[int, int], ahead: int, flash_dir: int = 0) -> None:
+    """Großer Pfeil ← ● → in Bildrichtung (vor = ``ahead``): gefüllt bei HOLD, aufblitzend bei
+    Klick (``flash_dir`` schon in Bildrichtung), Umriss bei PENDING."""
     w, h = size
     s = h / 720.0
     cx, cy = w / 2, h - 130 * s
     state = loco.get("state", "neutral")
-    hold = int(loco.get("move_hold", 0))
-    direction = int(loco.get("direction", 0))
+    hold = int(loco.get("move_hold", 0)) * ahead
+    direction = int(loco.get("direction", 0)) * ahead
     for d in (-1, 1):
         pts = _arrow(cx + d * 75 * s, cy, s, d)
         if hold == d:
@@ -104,13 +114,13 @@ def draw_lean_arrows(g, loco: dict, size: tuple[int, int], flash_dir: int = 0) -
 
 
 def draw_head_reference(
-    g, lm_img: np.ndarray, loco: dict, size: tuple[int, int], mirror: bool, reference: str
+    g, lm_img: np.ndarray, loco: dict, size: tuple[int, int], mirror: bool
 ) -> None:
-    """Lot von der Referenz (Hüft- bzw. Schultermitte) nach oben und Kopfmitte am Skelett."""
+    """Lot von der Hüftmitte nach oben und waagerechter Versatz zur Kopfmitte am Skelett."""
     s = size[1] / 720.0
     px = to_pixels(lm_img, size, mirror)
     head = head_center(np.c_[px, np.zeros(len(px)), lm_img[:, 3]])  # Spalten x, y, z, vis
-    ref = hip_mid(px) if reference == "hip" else shoulder_mid(px)
+    ref = hip_mid(px)
     if not (np.isfinite(head).all() and np.isfinite(ref).all()):
         return
     color = STATE_COLORS.get(loco.get("state", "neutral"), WHITE)
@@ -129,8 +139,6 @@ RED = (40, 40, 230)
 
 def _panel_text(g, lines, cx: float, y: float, s: float) -> None:
     """Mehrere zentrierte Zeilen ``(text, scale, color, thickness)`` auf einem Panel."""
-    from posefighter.core.drawing import text_size
-
     sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
     width = max(w for w, _ in sizes) + 60 * s
     height = sum(h for _, h in sizes) + (len(lines) + 1) * 22 * s
@@ -250,15 +258,13 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
 @dataclass
 class _Sample:
     t: float
-    offset: dict[str, float]
-    state: dict[str, str]
-    event: dict[str, str | None]
+    offset: float
+    state: str
+    event: str | None
 
 
 class LocoGraph:
-    """Ringpuffer der Laufsteuerung und Zeichnen des Debug-Graphen (beide Referenzen)."""
-
-    REFS = ("hip", "shoulder")
+    """Ringpuffer der Laufsteuerung und Zeichnen des Debug-Graphen (d über die Zeit)."""
 
     def __init__(self, seconds: float = 5.0) -> None:
         self.seconds = float(seconds)
@@ -267,50 +273,27 @@ class LocoGraph:
     def add(self, loco: dict) -> None:
         if not loco.get("new") or "ts_ns" not in loco:
             return
-        ref, alt = loco.get("reference", "hip"), loco.get("reference_alt", "shoulder")
         t = loco["ts_ns"] / 1e9
         if self.samples and t < self.samples[-1].t:  # Replay neu gestartet
             self.samples.clear()
         self.samples.append(
-            _Sample(
-                t,
-                {ref: loco.get("offset", np.nan), alt: loco.get("offset_alt", np.nan)},
-                {ref: loco.get("state", "neutral"), alt: loco.get("state_alt", "neutral")},
-                {ref: loco.get("event"), alt: loco.get("event_alt")},
-            )
+            _Sample(t, loco.get("offset", np.nan), loco.get("state", "neutral"), loco.get("event"))
         )
         while self.samples and t - self.samples[0].t > self.seconds:
             self.samples.popleft()
 
-    def draw(self, g, loco: dict, side: int = 720) -> None:
-        size = (side, side)
+    def draw(self, g, loco: dict, side: int = 720, value_range: float = 1.0) -> None:
+        """Nebencanvas „Locomotion“ (quadratisch wegen des SignalHub-Bugs, siehe Doku)."""
         s = side / 720.0
-        g.canvas("Locomotion", size, (25, 25, 25), np.uint8)
+        g.canvas("Locomotion", (side, side), (25, 25, 25), np.uint8)
         g.layer("graph")
         if not self.samples:
             draw_text(g, "Noch keine Daten", (20 * s, 40 * s), 0.8 * s, WHITE, 2)
             return
         enter = float(loco.get("enter_threshold", 0.3))
         exit_ = float(loco.get("exit_threshold", 0.18))
-        active = loco.get("reference", "hip")
         t_end = self.samples[-1].t
-        panel_h = (side - 40 * s) / 2
-        for i, ref in enumerate(self.REFS):
-            top = 20 * s + i * panel_h
-            label = f"Referenz {ref}" + (" (aktiv)" if ref == active else " (Vergleich)")
-            self._panel(
-                g,
-                ref,
-                label,
-                (12 * s, top, side - 12 * s, top + panel_h - 12 * s),
-                t_end,
-                enter,
-                exit_,
-                s,
-            )
-
-    def _panel(self, g, ref, label, box, t_end, enter, exit_, s, value_range: float = 1.0) -> None:
-        x0, y0, x1, y1 = box
+        x0, y0, x1, y1 = 12 * s, 20 * s, side - 12 * s, side - 20 * s
         top = y0 + 34 * s  # Platz für die Überschrift
         g.rectangle((x0, y0), (x1, y1), (40, 40, 40), -1)
 
@@ -324,7 +307,7 @@ class LocoGraph:
         # Zustandsbänder (zusammenhängende Abschnitte)
         start, cur = None, None
         for smp in [*self.samples, None]:
-            st = smp.state.get(ref) if smp else None
+            st = smp.state if smp else None
             if st != cur:
                 if cur in BAND_COLORS and start is not None:
                     g.rectangle(
@@ -345,26 +328,20 @@ class LocoGraph:
             g.line((x0, py(v)), (x1, py(v)), color, max(1, int(t * s)))
         prev = None
         for smp in self.samples:
-            v = smp.offset.get(ref, np.nan)
+            v = smp.offset
             pt = (px(smp.t), py(v)) if v is not None and np.isfinite(v) else None
             if pt and prev:
                 g.line(prev, pt, WHITE, max(2, int(2 * s)))
             prev = pt
-            ev = smp.event.get(ref)
-            if ev == "tap":
+            if smp.event == "tap":
                 g.line((px(smp.t), top), (px(smp.t), y1), ORANGE, max(2, int(3 * s)))
                 draw_text(g, "Klick", (px(smp.t) - 24 * s, top + 18 * s), 0.5 * s, ORANGE, 1)
-            elif ev == "cancel":
+            elif smp.event == "cancel":
                 g.line((px(smp.t), top), (px(smp.t), y1), GREY, 1)
         last = self.samples[-1]
-        v = last.offset.get(ref, np.nan)
-        value = f"d = {v:+.2f}" if v is not None and np.isfinite(v) else "d = –"
-        draw_text(
-            g,
-            f"{label}   {value}   {last.state.get(ref, '')}",
-            (x0 + 8 * s, y0 + 24 * s),
-            0.6 * s,
-            WHITE,
-            1,
-        )
+        value = f"{last.offset:+.2f}" if np.isfinite(last.offset) else "–"
+        title = f"Kopfversatz d = {value} (+ vor, − zurück)   {last.state}"
+        draw_text(g, title, (x0 + 8 * s, y0 + 24 * s), 0.6 * s, WHITE, 1)
+        draw_text(g, "vor", (x0 + 6 * s, top + 22 * s), 0.5 * s, GREY, 1)
+        draw_text(g, "zurück", (x0 + 6 * s, y1 - 24 * s), 0.5 * s, GREY, 1)
         draw_text(g, f"-{self.seconds:.0f} s", (x0 + 4 * s, y1 - 6 * s), 0.45 * s, GREY, 1)

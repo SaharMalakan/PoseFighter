@@ -23,9 +23,8 @@ def test_basis_plan_length_and_variants():
     assert len(plan) == 16 + 16 + 10 + 10 + 10 + 16 + 8  # special hat reps 0
     counts = Counter((c.label, c.variant) for c in plan)
     assert counts[("punch", "left")] == counts[("punch", "right")] == 8
-    assert {counts[("lean", v)] for v in ("left_tap", "right_tap", "left_hold", "right_hold")} == {
-        4
-    }
+    lean_variants = ("forward_tap", "back_tap", "forward_hold", "back_hold")
+    assert {counts[("lean", v)] for v in lean_variants} == {4}
     assert [c.idx for c in plan] == list(range(len(plan)))
 
 
@@ -43,9 +42,9 @@ def test_durations_instructions_and_lean_extra():
     kick = next(c for c in plan if c.label == "kick")
     punch = next(c for c in plan if c.label == "punch")
     assert (kick.duration_s, kick.pre_roll_s, punch.duration_s) == (3.0, 1.0, 2.5)
-    hold = next(c for c in plan if c.variant == "left_hold")
-    tap = next(c for c in plan if c.variant == "right_tap")
-    assert hold.extra == {"lean_dir": "left", "lean_type": "hold"}
+    hold = next(c for c in plan if c.variant == "back_hold")
+    tap = next(c for c in plan if c.variant == "forward_tap")
+    assert hold.extra == {"lean_dir": "back", "lean_type": "hold"}
     assert "halten" in hold.instruction and "sofort zurück" in tap.instruction
     assert punch.extra == {}
 
@@ -58,11 +57,11 @@ def test_reps_override():
 
 
 def test_variant_helpers():
-    assert variant_extra("lean", "right_tap") == {"lean_dir": "right", "lean_type": "tap"}
+    assert variant_extra("lean", "forward_tap") == {"lean_dir": "forward", "lean_type": "tap"}
     assert variant_extra("punch", "left") == {}
-    spec = {"instruction": "allgemein", "instructions": {"tap": "kurz", "left_hold": "speziell"}}
-    assert instruction_for(spec, "right_tap") == "kurz"
-    assert instruction_for(spec, "left_hold") == "speziell"
+    spec = {"instruction": "allgemein", "instructions": {"tap": "kurz", "back_hold": "speziell"}}
+    assert instruction_for(spec, "forward_tap") == "kurz"
+    assert instruction_for(spec, "back_hold") == "speziell"
     assert instruction_for(spec, None) == "allgemein"
 
 
@@ -86,7 +85,7 @@ def test_free_prompts_cycle():
     prompts = build_prompts(proto)
     assert [p.t_s for p in prompts[:3]] == [0.0, 8.0, 16.0]
     assert len(prompts) == 8  # 0..56 s
-    first_round = {p.text for p in prompts[:6]}
+    first_round = {p.text for p in prompts[:7]}
     assert first_round == set(proto.raw["prompts"])
 
 

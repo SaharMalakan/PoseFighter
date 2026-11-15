@@ -5,13 +5,13 @@
 Erzeugt (matplotlib, Agg – läuft ohne Fenster):
 1. ``class_<label>_timeseries.png`` – Zeitverläufe der relevanten Gelenke, am Onset (sonst Cue)
    ausgerichtet, Mittelwert ± Standardabweichung je Variante, Einzelverläufe dünn.
-2. ``class_<label>_montage.png`` – Strichmännchen an Onset, Peak und Offset.
+2. ``class_<label>_montage.png`` – Strichmännchen an Onset, Peak und Offset (Blick nach rechts).
 3. ``dataset_stats.png`` – Clips pro Klasse × Person, Dauern, FPS, Visibility, Ablehnungen.
-4. ``locomotion_offsets.png`` – max. Kopfversatz je Clip und Klasse (beide Referenzen) mit
-   Schwellen: Würden Angriffe ungewollt eine Neigung auslösen?
+4. ``locomotion_offsets.png`` – max. Kopfversatz je Clip und Klasse mit Schwellen: Würden
+   Angriffe ungewollt ein Lehnen auslösen?
 5. ``locomotion_lean.png`` – Trefferquote Klick/Halten gegen das Soll je Variante und
-   Histogramm der Neigedauern (zum Einstellen von enter/exit/hold_after_s).
-6. ``locomotion_false_triggers.png`` – Fehlauslösungen (Klicks/Halten) in Nicht-Neige-Clips.
+   Histogramm der Lehndauern (zum Einstellen von enter/exit/hold_after_s).
+6. ``locomotion_false_triggers.png`` – Fehlauslösungen (Klicks/Halten) in Nicht-Lehn-Clips.
 """
 
 from __future__ import annotations
@@ -86,7 +86,6 @@ def load_records(
     """Lädt alle Einzelclips (Modus ``clip``) inkl. Merkmalen und Ausrichtung."""
     anns = load_annotations(annotations_path)
     seg_cfg = SegmentationConfig.from_config(cfg)
-    mirror = bool(cfg_get(cfg, "camera.mirror", True))
     records = []
     for path in sorted(Path(raw_dir).rglob("*.npz")):
         try:
@@ -115,14 +114,12 @@ def load_records(
             scale=clip_scale(clip),
             standing_hip_y=cal.get("hip_y"),
             joints=list(range(33)),
-            mirror=mirror,
         )
-        for ref in ("hip", "shoulder"):  # persönliche Baseline abziehen (wie live)
-            base = cal.get(f"head_baseline_{ref}")
-            if base is None:
-                cue = max(1, int(meta.get("cue_frame") or 10))
-                base = float(np.nanmedian(feats[f"head_offset_{ref}"][:cue]))
-            feats[f"d_{ref}"] = feats[f"head_offset_{ref}"] - base
+        base = cal.get("head_baseline")  # persönliche Baseline abziehen (wie live)
+        if base is None:
+            cue = max(1, int(meta.get("cue_frame") or 10))
+            base = float(np.nanmedian(feats["head_offset"][:cue]))
+        feats["d"] = feats["head_offset"] - base
         (win,) = cue_windows(clip)
         energy, seg = segment_window(clip, win, seg_cfg)
         feats["energy"] = energy
@@ -157,8 +154,7 @@ def class_signals(label: str, cfg: dict[str, Any]) -> list[tuple[str, Any]]:
             out.append(("Hüfthöhe [L]", lambda f: f["root_height"]))
             out.append(("Hüfte v_y [L/s]", lambda f: f["root_vel"][:, 1]))
         elif j == "head":
-            out.append(("Kopfversatz hip [L]", lambda f: f["d_hip"]))
-            out.append(("Kopfversatz shoulder [L]", lambda f: f["d_shoulder"]))
+            out.append(("Kopfversatz [L] (+ vor)", lambda f: f["d"]))
         else:
             name = NAMES[int(j)]
             out.append((f"{name} x [L]", lambda f, j=int(j): f["joints_norm"][:, j, 0]))
@@ -214,12 +210,12 @@ def plot_class_timeseries(records: list[Record], label: str, cfg: dict, out: Pat
 
 
 def _draw_stick(ax, joints: np.ndarray, color: str, lw: float, alpha: float) -> None:
-    """Strichmännchen aus ``joints_norm`` [33, 2]; x gespiegelt (Sicht wie im Spiegel)."""
+    """Strichmännchen aus ``joints_norm`` [33, 2] im Körperframe: Blick nach rechts."""
     for a, b in EDGES:
         pa, pb = joints[a], joints[b]
         if np.isfinite(pa).all() and np.isfinite(pb).all():
             ax.plot(
-                [-pa[0], -pb[0]],
+                [pa[0], pb[0]],
                 [pa[1], pb[1]],
                 color=color,
                 lw=lw,
@@ -299,7 +295,7 @@ def plot_dataset_stats(
     ax = axes[1, 0]
     ax.hist(df["mean_key_visibility"], bins=np.linspace(0, 1, 41), color=PALETTE[2])
     ax.set_xlim(0, 1)
-    ax.set_title("Mittlere Visibility der KEY_JOINTS", loc="left")
+    ax.set_title("Mittlere Visibility der Schlüsselgelenke (je Paar bessere Seite)", loc="left")
 
     ax = axes[1, 1]
     grouped = df.assign(rejected=df["status"] != "ok").groupby("label")["rejected"]
@@ -335,17 +331,17 @@ def plot_dataset_stats(
 # ------------------------------------------------------------------------------------------
 
 
-def simulate(rec: Record, ref: str, loco_cfg: dict[str, Any]) -> dict[str, Any]:
+def simulate(rec: Record, loco_cfg: dict[str, Any]) -> dict[str, Any]:
     """Laufsteuerung über einen Clip nachrechnen (gleicher Automat wie live)."""
-    ctrl = HeadLeanController(LocomotionConfig.from_dict(loco_cfg, reference=ref))
-    ctrl.set_baseline(0.0, 0.0)  # Baseline ist in d_<ref> schon abgezogen
+    ctrl = HeadLeanController(LocomotionConfig.from_dict(loco_cfg))
+    ctrl.set_baseline(0.0, 0.0)  # Baseline ist in d schon abgezogen
     f, t_s = rec.feats, rec.clip.t_ms / 1000.0
     taps, hold_dir, hold_s, above_s, max_abs = [], 0, 0.0, 0.0, 0.0
     enter = ctrl.cfg.enter_threshold
     for i in range(len(t_s)):
         out = ctrl.update(
             float(t_s[i]),
-            float(f[f"d_{ref}"][i]),
+            float(f["d"][i]),
             pose_ok=bool(rec.clip.valid[i]),
             calibrated=True,
             ankle_lift=float(np.nan_to_num(f["ankle_lift"][i])),
@@ -373,77 +369,63 @@ def plot_locomotion(records: list[Record], cfg: dict[str, Any], out: Path) -> li
     enter = float(loco_cfg.get("enter_threshold", 0.3))
     exit_ = float(loco_cfg.get("exit_threshold", 0.18))
     hold_after = float(loco_cfg.get("hold_after_s", 0.3))
-    refs = ("hip", "shoulder")
-    sims = {ref: [(r, simulate(r, ref, loco_cfg)) for r in records] for ref in refs}
+    sims = [(r, simulate(r, loco_cfg)) for r in records]
     paths = []
 
     # 4: max. |d| je Klasse
     labels = [lab for lab in [*NON_LEAN, "lean"] if any(r.label == lab for r in records)]
     if labels:
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5), sharey=True)
+        fig, ax = plt.subplots(figsize=(10, 5))
         rng = np.random.default_rng(0)
-        for ax, ref in zip(axes, refs, strict=True):
-            for i, lab in enumerate(labels):
-                vals = [s["max_abs"] for r, s in sims[ref] if r.label == lab]
-                color = PALETTE[1] if lab == "lean" else PALETTE[0]
-                ax.scatter(
-                    i + rng.uniform(-0.18, 0.18, len(vals)), vals, s=18, color=color, alpha=0.7
-                )
-                if vals:
-                    ax.plot([i - 0.3, i + 0.3], [np.median(vals)] * 2, color="#222222", lw=2)
-            ax.axhline(enter, color=PALETTE[3], ls="--", lw=1.5, label=f"enter {enter:.2f}")
-            ax.axhline(exit_, color="#777777", ls=":", lw=1.5, label=f"exit {exit_:.2f}")
-            ax.set_xticks(range(len(labels)), labels)
-            ax.set_title(f"Referenz {ref}: max. |d| pro Clip (geglättet)", loc="left")
-            ax.grid(alpha=0.2)
-        axes[0].set_ylabel("Kopfversatz minus Baseline [Rumpflängen]")
-        axes[0].legend(frameon=False)
-        fig.suptitle(
-            "Würden Nicht-Neige-Bewegungen die Schwelle überschreiten? (orange = lean)",
-            x=0.01,
-            ha="left",
+        for i, lab in enumerate(labels):
+            vals = [s["max_abs"] for r, s in sims if r.label == lab]
+            color = PALETTE[1] if lab == "lean" else PALETTE[0]
+            ax.scatter(i + rng.uniform(-0.18, 0.18, len(vals)), vals, s=18, color=color, alpha=0.7)
+            if vals:
+                ax.plot([i - 0.3, i + 0.3], [np.median(vals)] * 2, color="#222222", lw=2)
+        ax.axhline(enter, color=PALETTE[3], ls="--", lw=1.5, label=f"enter {enter:.2f}")
+        ax.axhline(exit_, color="#777777", ls=":", lw=1.5, label=f"exit {exit_:.2f}")
+        ax.set_xticks(range(len(labels)), labels)
+        ax.set_ylabel("Kopfversatz minus Baseline [Rumpflängen]")
+        ax.set_title(
+            "max. |d| pro Clip (geglättet): Würden Nicht-Lehn-Bewegungen die Schwelle "
+            "überschreiten? (orange = lean)",
+            loc="left",
         )
+        ax.legend(frameon=False)
+        ax.grid(alpha=0.2)
         fig.tight_layout()
         paths.append(out / "locomotion_offsets.png")
         fig.savefig(paths[-1], dpi=110)
         plt.close(fig)
 
-    # 5: Neige-Clips – Trefferquote und Neigedauer
-    lean = [r for r in records if r.label == "lean"]
+    # 5: Lehn-Clips – Trefferquote und Lehndauer
+    lean = [(r, s) for r, s in sims if r.label == "lean"]
     if lean:
         fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-        variants = sorted({r.variant for r in lean})
-        width = 0.38
-        for k, ref in enumerate(refs):
-            rates, ns = [], []
-            for v in variants:
-                res = [(r, s) for r, s in sims[ref] if r.label == "lean" and r.variant == v]
-                hits = sum(_lean_hit(r, s) for r, s in res)
-                rates.append(100 * hits / max(len(res), 1))
-                ns.append(len(res))
-            x = np.arange(len(variants)) + (k - 0.5) * width
-            bars = axes[0].bar(x, rates, width, color=PALETTE[k], label=ref)
-            axes[0].bar_label(bars, [f"{r:.0f}%" for r in rates], fontsize=8, padding=2)
+        variants = sorted({r.variant for r, _ in lean})
+        rates, ns = [], []
+        for v in variants:
+            res = [(r, s) for r, s in lean if r.variant == v]
+            rates.append(100 * sum(_lean_hit(r, s) for r, s in res) / max(len(res), 1))
+            ns.append(len(res))
+        bars = axes[0].bar(range(len(variants)), rates, 0.6, color=PALETTE[0])
+        axes[0].bar_label(bars, [f"{r:.0f}%" for r in rates], fontsize=8, padding=2)
         axes[0].set_xlabel(f"Variante (n = {ns} Clips je Variante)")
         axes[0].set_xticks(range(len(variants)), variants)
         axes[0].set_ylim(0, 105)
         axes[0].set_ylabel("richtig erkannt [%]")
         axes[0].set_title("Klick/Halten gegen das Soll (je Variante)", loc="left")
-        axes[0].legend(frameon=False)
         for k, typ in enumerate(("tap", "hold")):
-            vals = [
-                s["above_s"]
-                for r, s in sims["hip"]
-                if r.label == "lean" and r.clip.meta.get("lean_type") == typ
-            ]
+            vals = [s["above_s"] for r, s in lean if r.clip.meta.get("lean_type") == typ]
             axes[1].hist(
                 vals, bins=np.arange(0, 3.01, 0.1), alpha=0.6, color=PALETTE[k + 1], label=typ
             )
         axes[1].axvline(
             hold_after, color=PALETTE[3], ls="--", label=f"hold_after_s {hold_after:.2f}"
         )
-        axes[1].set_xlabel("Zeit über enter [s] (Referenz hip)")
-        axes[1].set_title("Neigedauer: kurz vs. gehalten", loc="left")
+        axes[1].set_xlabel("Zeit über enter [s]")
+        axes[1].set_title("Lehndauer: kurz vs. gehalten", loc="left")
         axes[1].legend(frameon=False)
         for a in axes:
             a.grid(alpha=0.2)
@@ -452,30 +434,25 @@ def plot_locomotion(records: list[Record], cfg: dict[str, Any], out: Path) -> li
         fig.savefig(paths[-1], dpi=110)
         plt.close(fig)
 
-    # 6: Fehlauslösungen in Nicht-Neige-Clips
+    # 6: Fehlauslösungen in Nicht-Lehn-Clips
     others = [lab for lab in NON_LEAN if any(r.label == lab for r in records)]
     if others:
         fig, ax = plt.subplots(figsize=(10, 4.5))
-        width = 0.38
-        for k, ref in enumerate(refs):
-            rates, labels_txt = [], []
-            for lab in others:
-                res = [s for r, s in sims[ref] if r.label == lab]
-                false = sum(1 for s in res if s["taps"] or s["hold_s"] > 0)
-                rates.append(100 * false / max(len(res), 1))
-                labels_txt.append(f"{false}/{len(res)}")
-            x = np.arange(len(others)) + (k - 0.5) * width
-            bars = ax.bar(
-                x, np.maximum(rates, 0.6), width, color=PALETTE[k], label=ref
-            )  # 0 % sichtbar
-            ax.bar_label(bars, labels_txt, fontsize=8, padding=2)
+        rates, labels_txt = [], []
+        for lab in others:
+            res = [s for r, s in sims if r.label == lab]
+            false = sum(1 for s in res if s["taps"] or s["hold_s"] > 0)
+            rates.append(100 * false / max(len(res), 1))
+            labels_txt.append(f"{false}/{len(res)}")
+        heights = np.maximum(rates, 0.6)  # Mindesthöhe, damit 0 % sichtbar bleibt
+        bars = ax.bar(range(len(others)), heights, 0.6, color=PALETTE[0])
+        ax.bar_label(bars, labels_txt, fontsize=8, padding=2)
         ax.set_xticks(range(len(others)), others)
         ax.set_ylabel("Clips mit Klick/Halten [%]")
         ax.set_ylim(0, 105)
         ax.set_title(
             "Fehlauslösungen der Laufsteuerung (mit Gating, aktuelle Schwellen)", loc="left"
         )
-        ax.legend(frameon=False)
         ax.grid(alpha=0.2)
         fig.tight_layout()
         paths.append(out / "locomotion_false_triggers.png")
@@ -486,7 +463,7 @@ def plot_locomotion(records: list[Record], cfg: dict[str, Any], out: Path) -> li
 
 def _lean_hit(rec: Record, sim: dict[str, Any]) -> bool:
     """Soll erfüllt? tap: genau ein Klick in Richtung, kein Halten; hold: Halten in Richtung."""
-    want = 1 if rec.clip.meta.get("lean_dir") == "right" else -1
+    want = 1 if rec.clip.meta.get("lean_dir") == "forward" else -1
     if rec.clip.meta.get("lean_type") == "hold":
         return sim["hold_dir"] == want and sim["hold_s"] > 0.3
     return sim["taps"] == [want] and sim["hold_s"] == 0
