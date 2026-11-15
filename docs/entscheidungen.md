@@ -237,3 +237,11 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 - Synthetik: Schulterbreite realistisch (frontal 0,79 statt 0,57 Rumpflängen).
 
 **Weiter offen (nur mit Person prüfbar):** wie weit Menschen sich bequem **zurücklehnen** (vermutlich weniger als vor), also ob `enter_threshold` 0,30 rückwärts erreichbar ist; Schnelltest siehe README/Aufnahmeanleitung.
+
+## 2026-11-15 – Minimalumfang bis zur KI-Con, Review nur auffälliger Clips
+
+**Entscheidung:** Bis zur Demo (11.01.2027) nur noch, was Demo und Exposé-Auswertung brauchen. Aufnahmeplan: P01 2× basis + sequenz + frei, P02–P05 je basis + frei (+ sequenz), `special` entfällt. Kein komplettes Review: `dataset_index --suspicious` listet gültige Clips/Cues ohne automatischen Onset, mit aktiver Dauer außerhalb Median/2 … 2·Median der Klasse (ab 5 Einheiten je Klasse) oder Sichtbarkeit < 0,6 (Gesamt bzw. Hände/Füße je Klasse; Ablehnung erst unter 0,5). Nur diese werden per `review --list` angesehen; für alle anderen gelten in Teil 2 die automatischen Onset/Offset-Werte.
+
+**Begründung:** Ein Review aller ca. 500 Clips kostet Stunden; die automatische Segmentierung ist für saubere Clips zuverlässig, Fehler häufen sich bei genau diesen drei Mustern.
+
+**Verworfen:** eigenes Skript für die Liste (Regel: vorhandene CLI erweitern); komplettes Review.

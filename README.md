@@ -6,6 +6,26 @@ Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Da
 
 **Stand:** Teil 1 umgesetzt (M0–M7). Teil 2 (Training) und Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
 
+## Kurzanleitung
+
+```powershell
+# Live testen (FPS im HUD ≥ 25)
+uv run python main.py
+uv run python main.py --mode record --recorder.file record/lehnen.pickle   # mit Aufzeichnung
+uv run python main.py --mode replay --recorder.file record/lehnen.pickle   # Replay (Menü Canvas → Locomotion)
+
+# Aufnehmen (Pn = Pseudonym, Notizen: Raum, Licht, Kleidung, Abstand, Blickrichtung)
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml   --collect.notes "..."
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml --collect.notes "..."
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml    --collect.notes "..."
+
+# Review: nur auffällige Clips
+uv run python -m posefighter.dataset_index --suspicious
+uv run python -m posefighter.review --list data/suspicious.csv
+```
+
+Training und Spielen kommen später dazu.
+
 ---
 
 ## Installation (Windows 11, PowerShell)
