@@ -245,3 +245,17 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 **Begründung:** Ein Review aller ca. 500 Clips kostet Stunden; die automatische Segmentierung ist für saubere Clips zuverlässig, Fehler häufen sich bei genau diesen drei Mustern.
 
 **Verworfen:** eigenes Skript für die Liste (Regel: vorhandene CLI erweitern); komplettes Review.
+
+## 2026-11-21 – Teil 2: Training gebaut, mit Synthetik geprüft
+
+**Installation:** `uv add torch` → 2.15.0+cpu (das PyPI-Wheel für Windows ist CPU-only). Die Smart App Control blockiert es nicht. torch läuft im selben Prozess mit PyQt5, MediaPipe und OpenCV (Test mit Fenster und Backprop), und `main.py` startet unverändert (Replay). Im Lock ändern sich mediapipe, opencv-contrib-python und numpy nicht, es kommen nur Pakete hinzu (die Linux-CUDA-Pakete stehen nur als Marker darin). Der Fallback auf sklearn war nicht nötig.
+
+**Eingabe:** `core/action.py`. `frame_features` ergibt 51 Merkmale pro Frame im Körperframe: 23 Gelenke (x, y), Hüftgeschwindigkeit (x, y), Hüfthöhe, Kopfversatz minus `head_baseline` der Kalibrierung und Knöchelhub. `make_window` interpoliert die letzten 0,5 s per `np.interp` auf 16 Zeitpunkte. Vor dem ersten Frame und bei NaN steht 0 und die Maske ist false; die Maske geht als zusätzlicher Kanal ins Netz. Zwischen 16 und 30 FPS weichen die Fenster höchstens um 0,06 Rumpflängen voneinander ab (Test). Live und offline nutzen dieselben Funktionen.
+
+**Labels:** [Onset, Offset] trägt die Klasse, der Rest ist idle. Onset und Offset kommen aus `annotations.csv`, sonst aus der automatischen Segmentierung. Ein Clip-Modus-Clip ohne Onset, mit abgelehntem Review oder mit einer Klasse außerhalb der Liste entfällt; in einer Sequenz wird stattdessen nur das Fenster dieses Cues ignoriert. Je 2 Frames um Onset und Offset zählen nicht im Loss. Klassen ohne einen einzigen Frame (in der Synthetik crouch, block) lässt das Modell mit einer Warnung weg. lean ist eine eigene Klasse und steht in `model.json` unter `passive_classes`.
+
+**Modell:** kausales 1D-CNN mit 3 Conv-Schichten (64 Kanäle, Kernel 3, Dilatation 1/2/4, damit der letzte Zeitschritt 15 der 16 Punkte sieht), danach linear auf den letzten Zeitschritt: 35 k Parameter. AdamW, Klassengewichte (inverse Häufigkeit), früher Abbruch auf das Macro-F1 der Validierung (Geduld 6, höchstens 40 Epochen), 4 Threads, Seed 0. Augmentierung: Links-rechts-Tausch, Tempo ×0,85/×1,15, Rauschen σ = 0,002.
+
+**Split:** ab 3 Personen ist die letzte Person der Test, sonst die Session mit den meisten Klassen. Die Validierung ist eine weitere Person, wenn mindestens 3 Trainingspersonen bleiben, sonst 20 % der Clips (zufällig, nach Clip, nicht nach Frame). `--eval` macht Leave-one-person-out.
+
+**Synthetik:** `make_synthetic_recording.py --dataset data_synth` erzeugt 3 Personen (S01–S03) mit unterschiedlicher Blickrichtung, Größe, Position, Bildrate (30/16,7/25 FPS), Tempo und Lehnweite: basis, frei (Wippen, Umdrehen) und 2× sequenz, 203 Clips. Die Synthetik kann nur idle, lean, jump, punch und kick. Ergebnis: LOPO Accuracy 0,88, Macro-F1 0,78 (Zufall 0,20); die meisten Fehler sind lean ↔ idle an den Segmentgrenzen. Laufzeit ~2 min auf der CPU. Die Zahlen sagen nichts über echte Daten aus, sie zeigen nur, dass die Pipeline funktioniert.

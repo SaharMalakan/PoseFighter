@@ -11,6 +11,7 @@ dependencies = [
     "pandas>=3.0.6",
     "pyyaml>=6.0.3",
     "signalhub",
+    "torch>=2.15.0",
     "tqdm>=4.70.1",
 ]
 
