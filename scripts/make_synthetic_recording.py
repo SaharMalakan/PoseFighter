@@ -6,20 +6,26 @@ kurz vorlehnen, 4 s Abwesenheit (Neukalibrierung), stehen, kurz zurücklehnen.
 
     uv run python scripts/make_synthetic_recording.py [--out record/synthetic.pickle]
     uv run python main.py --mode replay --recorder.file record/synthetic.pickle
+
+Mit ``--dataset`` stattdessen synthetische Clips für das Training (Teil 2, nie nach data/):
+
+    uv run python scripts/make_synthetic_recording.py --dataset data_synth
+    uv run python -m posefighter.dataset_index --raw data_synth/raw
 """
 
 from __future__ import annotations
 
 import argparse
 import pickle
+import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 
 from posefighter.core.pose_estimator import PoseFrame, classify_status
-from posefighter.core.synthetic import DEMO_SEGMENTS, Segment, frames
-from posefighter.paths import PROJECT_ROOT
+from posefighter.core.synthetic import DEMO_SEGMENTS, Segment, frames, make_dataset
+from posefighter.paths import PROJECT_ROOT, resolve_path
 
 # Recorder/Replay speichern unter camelCase(camelCase("Pose Detector")) = "posedetector"
 LEDGER_KEY = "posedetector"
@@ -63,7 +69,22 @@ def main() -> int:
         default=0.0,
         help="statt des Demo-Ablaufs N Sekunden ruhig stehen (z. B. für --app collect)",
     )
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=None,
+        help="stattdessen Clips nach DATASET/raw (3 Personen; basis, frei, sequenz)",
+    )
     args = parser.parse_args()
+    if args.dataset:
+        root = resolve_path(args.dataset)
+        if root.resolve() == (PROJECT_ROOT / "data").resolve():
+            parser.error("synthetische Clips nie nach data/ schreiben")
+        if (root / "raw").exists():
+            shutil.rmtree(root / "raw")
+        paths = make_dataset(root / "raw")
+        print(f"{len(paths)} synthetische Clips → {root / 'raw'}")
+        return 0
     segments = [Segment("stand", args.stand)] if args.stand > 0 else DEMO_SEGMENTS
     entries = build(segments)
     args.out.parent.mkdir(parents=True, exist_ok=True)

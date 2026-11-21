@@ -4,7 +4,7 @@ Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen 
 Eine normale Webcam steht seitlich zur Person (Profil) und erkennt per MediaPipe 33 Körperpunkte. Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen. Das Laufen vor/zurück steuert regelbasiert ein Vor-/Zurücklehnen des Oberkörpers („Head Lean“).
 Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
-**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2 (Training) und Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
+**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Training gebaut und mit synthetischen Daten geprüft, echte Aufnahmen stehen aus. Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
 
 ## Kurzanleitung
 
@@ -22,9 +22,18 @@ uv run python main.py --app collect --collect.participant P01 --collect.protocol
 # Review: nur auffällige Clips
 uv run python -m posefighter.dataset_index --suspicious
 uv run python -m posefighter.review --list data/suspicious.csv
+
+# Training (Aktionsnetz → models/action/, Kennzahlen + Confusion Matrix → reports/action/)
+uv run python -m posefighter.dataset_index
+uv run python -m posefighter.train --eval
+
+# Training ohne echte Daten testen (synthetische Clips in data_synth/, Modell in models/action_synth/)
+uv run python scripts/make_synthetic_recording.py --dataset data_synth
+uv run python -m posefighter.dataset_index --raw data_synth/raw
+uv run python -m posefighter.train --data data_synth --eval
 ```
 
-Training und Spielen kommen später dazu.
+Spielen kommt später dazu.
 
 ---
 

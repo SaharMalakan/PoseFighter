@@ -18,3 +18,8 @@ debug/
 reports/figures/
 *.pickle
 data/suspicious.csv
+
+# Synthetische Trainingsdaten und daraus trainierte Modelle/Berichte (Teil 2, nur zum Testen)
+data_synth/
+models/action_synth/
+reports/action_synth/
