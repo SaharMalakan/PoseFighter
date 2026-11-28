@@ -46,6 +46,7 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
    uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"
    ```
    - Erst **2 s seitlich zur Kamera in Kampfhaltung ruhig stehen**, so wie danach aufgenommen bzw. gespielt wird (Kalibrierung, Fortschrittsbalken). Diese Haltung wird der Nullpunkt fürs Lehnen. Steht die Person frontal, erscheint „Bitte seitlich zur Kamera stellen“.
+   - **Start/Stopp per Geste:** Danach zeigt der Bildschirm „BEREIT“. Die Person hebt **eine Hand über den Kopf und hält sie 1 s** (gelber Balken, Doppelpiep) → es geht los. Dieselbe Geste stoppt jederzeit (tiefer Piep, „GESTOPPT“; ein laufender Einzelclip wird verworfen und wiederholt), noch einmal = weiter. In `sequenz`/`frei` zählt die Geste während der Aufnahme nicht, dort beendet Esc. Ohne Geste: `--collect.gesture false`.
    - Dann je Clip: Anzeige der Bewegung („SCHLAG – rechte Hand“) mit Countdown → „Bereit … still stehen“ → Piepton + **„LOS!“** → Bewegung einmal ausführen → zurück in die Grundstellung und ruhig stehen bis „Gespeichert ✓“.
    - Bei „Wiederholen: Füße nicht im Bild“ o. Ä. weiter nach hinten gehen bzw. Position korrigieren; der Clip kommt sofort noch einmal.
    - **Pause** nach 25 Clips (30 s, oder früher weiter, wenn die Person ruhig in der Mitte steht).

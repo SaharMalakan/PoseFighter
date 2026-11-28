@@ -8,7 +8,11 @@ läuft nach Protokoll mit großen Cues und Piepton. Zustände::
                                                               → DONE
 
 Verlässt die Person das Bild, pausiert der Ablauf; ein laufender Clip wird verworfen und neu
-eingereiht. Jeder Clip wird sofort beim Speichern geschrieben (Esc verliert keine Daten).
+eingereiht. Mit ``gesture`` ist **Hand über den Kopf (1 s halten)** Start/Stopp: Nach der
+Kalibrierung wartet der Ablauf in HOLD auf die Geste; die Geste in einem anderen Zustand stoppt
+(→ HOLD). Ein laufender Einzelclip wird dabei verworfen; in Sequenz/frei zählt die Geste während
+der Aufnahme nicht (dort gehören z. B. Strecken und Winken dazu).
+Jeder Clip wird sofort beim Speichern geschrieben (Esc verliert keine Daten).
 Alle Zeiten kommen aus den Capture-Zeitstempeln der Posen.
 """
 
@@ -37,7 +41,14 @@ from posefighter.core.clip_io import (
     quality,
     save_clip,
 )
-from posefighter.core.landmarks import hip_mid
+from posefighter.core.landmarks import (
+    LEFT_WRIST,
+    NOSE,
+    RIGHT_WRIST,
+    VIS,
+    hip_mid,
+    shoulder_mid,
+)
 from posefighter.core.protocol import (
     ClipSpec,
     Protocol,
@@ -49,7 +60,7 @@ from posefighter.paths import resolve_path
 
 log = logging.getLogger(__name__)
 
-CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE = (
+CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE, HOLD = (
     "calibrate",
     "wait_ready",
     "countdown",
@@ -57,6 +68,7 @@ CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE = (
     "pause",
     "break",
     "done",
+    "hold",
 )
 CLIP_MODE_NAMES = {"clips": "clip", "sequence": "sequence", "free": "free"}
 
@@ -81,6 +93,9 @@ class CollectorConfig:
     max_retries: int = 2
     break_resume_min_s: float = 5.0  # Pause frühestens nach so vielen Sekunden vorzeitig beenden
     participants_file: str = "data/participants.csv"
+    gesture: bool = False  # Hand über den Kopf = Start/Stopp (config.yml: an)
+    gesture_hold_s: float = 1.0  # so lange halten
+    gesture_margin: float = 0.4  # Handgelenk so viele Rumpflängen über der Nase
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> CollectorConfig:
@@ -104,6 +119,21 @@ class Beeper:
 
         for _ in range(times):
             winsound.Beep(int(freq), int(ms))
+
+
+def hand_raised(lm_img: np.ndarray, margin: float = 0.4, min_visibility: float = 0.5) -> bool:
+    """Ein sichtbares Handgelenk liegt mindestens ``margin`` Rumpflängen über der Nase.
+
+    Block (Unterarme vor dem Gesicht) und Schlag (Schulterhöhe) bleiben deutlich darunter."""
+    lm = np.asarray(lm_img, np.float64)
+    torso = abs(shoulder_mid(lm)[1] - hip_mid(lm)[1])
+    if not np.isfinite(torso) or torso <= 0:
+        return False
+    nose_y = lm[NOSE, 1]
+    for w in (LEFT_WRIST, RIGHT_WRIST):
+        if lm[w, VIS] >= min_visibility and nose_y - lm[w, 1] >= margin * torso:
+            return True
+    return False
 
 
 def ensure_participant(path: Path, participant: str) -> bool:
@@ -178,6 +208,8 @@ class Collector:
         self._message = ("", True)
         self._last_tick = -1
         self._hips: deque[tuple[float, float, float]] = deque()
+        self._hand_since: float | None = None  # Hand seit wann oben (Geste)
+        self._hand_latched = False  # Geste ausgelöst, erst nach dem Senken wieder scharf
         self._reset_buffers()
         if ensure_participant(resolve_path(cfg.participants_file), cfg.participant):
             log.info(
@@ -215,9 +247,48 @@ class Collector:
             while self._hips and t_s - self._hips[0][0] > 2.0:
                 self._hips.popleft()
 
+        if self._gesture(t_s, pose):
+            self._on_gesture()
         handler = getattr(self, f"_on_{self.state}")
         handler(t_s, pose, status, cal_done, left, locomotion or {})
         return self.status()
+
+    def _gesture(self, t: float, pose: dict[str, Any] | None) -> bool:
+        """``True`` genau einmal, wenn die Hand ``gesture_hold_s`` über dem Kopf ist."""
+        if not self.cfg.gesture:
+            return False
+        up = (
+            pose is not None
+            and bool(pose.get("valid"))
+            and hand_raised(pose["lm_img"], self.cfg.gesture_margin)
+        )
+        if not up:
+            self._hand_since, self._hand_latched = None, False
+            return False
+        if self._hand_latched:
+            return False
+        self._hand_since = self._hand_since if self._hand_since is not None else t
+        if t - self._hand_since >= self.cfg.gesture_hold_s:
+            self._hand_latched = True
+            return True
+        return False
+
+    def _on_gesture(self) -> None:
+        """Start (aus HOLD) bzw. Stopp (→ HOLD)."""
+        if self.state == HOLD:
+            self.beeper.beep(1000, 100, times=2)
+            self._message = ("Start ✓", True)
+            self._enter(WAIT_READY)
+            return
+        if self.state in (CALIBRATE, DONE) or (self.state == RECORD and self.mode != "clips"):
+            return
+        if self.state == RECORD:
+            self.counts["discarded"] += 1
+            log.info("Clip verworfen (Stopp-Geste): %s", self.current.label)
+            self._reset_buffers()
+        self.beeper.beep(400, 300)
+        self._message = ("Gestoppt", False)
+        self._enter(HOLD)
 
     def _enter(self, state: str) -> None:
         self.state = state
@@ -229,7 +300,10 @@ class Collector:
 
     def _on_calibrate(self, t, pose, status, cal_done, left, loco) -> None:
         if cal_done:
-            self._enter(WAIT_READY)
+            self._enter(HOLD if self.cfg.gesture else WAIT_READY)
+
+    def _on_hold(self, t, pose, status, cal_done, left, loco) -> None:
+        pass  # wartet auf die Start-Geste (siehe _on_gesture)
 
     def _on_wait_ready(self, t, pose, status, cal_done, left, loco) -> None:
         if not cal_done:
@@ -547,6 +621,12 @@ class Collector:
             "message": self._message[0],
             "message_ok": self._message[1],
             "counts": dict(self.counts),
+            "gesture": self.cfg.gesture,
+            "gesture_progress": (
+                min(1.0, (t - self._hand_since) / max(self.cfg.gesture_hold_s, 1e-6))
+                if self._hand_since is not None and not self._hand_latched
+                else 0.0
+            ),
         }
         if spec is not None:
             variant = self._variant_text(spec.label, spec.variant)

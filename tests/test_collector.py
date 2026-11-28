@@ -186,3 +186,51 @@ def test_status_signal_has_cue_fields(tmp_path):
     assert {"wait_ready", "countdown", "record", "go"} <= seen
     assert first_countdown["title"] == "PUNCH" and first_countdown["countdown"] >= 1
     assert first_countdown["clip_text"].startswith("Clip 1/4 · punch (left)")
+
+
+def _raise_hand(lm: np.ndarray, above_nose: float) -> np.ndarray:
+    """Rechtes Handgelenk ``above_nose`` Rumpflängen über die Nase (Bild-y zeigt nach unten)."""
+    lm = lm.copy()
+    torso = abs((lm[11, 1] + lm[12, 1]) / 2 - (lm[23, 1] + lm[24, 1]) / 2)
+    lm[16, 1] = lm[0, 1] - above_nose * torso
+    return lm
+
+
+def test_hand_raised_detects_only_arm_over_head():
+    from posefighter.core.collector import hand_raised
+
+    stand = standing_pose()
+    assert not hand_raised(stand)
+    assert not hand_raised(_raise_hand(stand, 0.0))  # Block: Hände vor dem Gesicht
+    assert hand_raised(_raise_hand(stand, 0.8))  # Arm gestreckt über dem Kopf
+    hidden = _raise_hand(stand, 0.8)
+    hidden[16, 3] = 0.1  # Handgelenk nicht sichtbar
+    assert not hand_raised(hidden)
+
+
+def test_gesture_start_and_stop(tmp_path):
+    proto = {**SMALL, "defaults": {"pre_roll_s": 0.5, "duration_s": 3.0}}
+    col = _collector(tmp_path, proto, done_hold_s=0.5, ready_s=0.3, gesture=True)
+    hand_up: set[int] = set()
+
+    def pose_fn(i):
+        pose = _pose(i)
+        if i in hand_up:
+            pose["lm_img"] = _raise_hand(pose["lm_img"], 0.8)
+        return pose
+
+    i = _run(col, 60, pose_fn=pose_fn)
+    assert col.state == "hold" and not list(col.session_dir.glob("*.npz"))  # wartet auf Start
+    hand_up.update(range(i, i + 40))  # 1,3 s Hand hoch → Start (nur einmal)
+    i = _run(col, 40, start=i, pose_fn=pose_fn)
+    assert col.state != "hold"
+    while col.state != "record":
+        i = _run(col, 1, start=i, pose_fn=pose_fn)
+    hand_up.update(range(i, i + 35))  # Stopp während des Clips → verwerfen
+    i = _run(col, 35, start=i, pose_fn=pose_fn)
+    assert col.state == "hold" and col.counts["discarded"] == 1
+    assert not list(col.session_dir.glob("*.npz"))
+    hand_up.update(range(i + 10, i + 45))  # Hand senken, wieder heben → weiter
+    i = _run(col, 45, start=i, pose_fn=pose_fn)
+    _run(col, 30 * 40, start=i, pose_fn=pose_fn)
+    assert col.finished and col.counts["ok"] == 4

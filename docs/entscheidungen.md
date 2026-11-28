@@ -259,3 +259,9 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 **Split:** ab 3 Personen ist die letzte Person der Test, sonst die Session mit den meisten Klassen. Die Validierung ist eine weitere Person, wenn mindestens 3 Trainingspersonen bleiben, sonst 20 % der Clips (zufällig, nach Clip, nicht nach Frame). `--eval` macht Leave-one-person-out.
 
 **Synthetik:** `make_synthetic_recording.py --dataset data_synth` erzeugt 3 Personen (S01–S03) mit unterschiedlicher Blickrichtung, Größe, Position, Bildrate (30/16,7/25 FPS), Tempo und Lehnweite: basis, frei (Wippen, Umdrehen) und 2× sequenz, 203 Clips. Die Synthetik kann nur idle, lean, jump, punch und kick. Ergebnis: LOPO Accuracy 0,88, Macro-F1 0,78 (Zufall 0,20); die meisten Fehler sind lean ↔ idle an den Segmentgrenzen. Laufzeit ~2 min auf der CPU. Die Zahlen sagen nichts über echte Daten aus, sie zeigen nur, dass die Pipeline funktioniert.
+
+## 2026-11-28 – Start/Stopp der Aufnahme per Geste
+
+**Entscheidung:** `collect.gesture: true`: Hand über den Kopf (Handgelenk ≥ 0,4 Rumpflängen über der Nase, sichtbar, 1 s gehalten) startet bzw. stoppt die Aufnahme. Nach der Kalibrierung (auch nach einem Besucherwechsel) wartet der Ablauf im neuen Zustand `hold` auf den Start. Stopp während eines Einzelclips verwirft den Clip (er wird wiederholt, nichts Halbes landet in den Daten). In `sequenz`/`frei` wird die Geste während der Aufnahme ignoriert, weil dort Strecken/Winken vorkommen.
+
+**Begründung:** Gäste sollen ohne Tastatur starten und pausieren können. MediaPipe Pose liefert keine Finger, eine offene Handfläche ist nicht zuverlässig erkennbar; „Hand über den Kopf“ ist robust und kommt in keiner Klasse vor (Block: Hände vor dem Gesicht, Sprung: kürzer als 1 s). Im Code ist der Standard `False` (alte Tests und Abläufe unverändert), in `config.yml` an.

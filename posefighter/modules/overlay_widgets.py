@@ -181,7 +181,26 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
 
     if state == "calibrate":
         return  # Kalibrier-Panel zeichnet das HUD
-    if state == "wait_ready":
+    if col.get("gesture") and state != "done":
+        # Start/Stopp-Geste: Fortschritt beim Halten, sonst kleiner Hinweis unten
+        prog = float(col.get("gesture_progress", 0.0))
+        if prog > 0:
+            bar_w, top = 400 * s, h - 90 * s
+            g.rectangle((cx - bar_w / 2, top), (cx + bar_w / 2, top + 16 * s), (70, 70, 70), -1)
+            g.rectangle((cx - bar_w / 2, top), (cx - bar_w / 2 + bar_w * prog, top + 16 * s),
+                        YELLOW, -1)  # fmt: skip
+            draw_text_centered(g, "Hand oben halten …", cx, top - 10 * s, 0.8 * s, YELLOW, 2)
+        elif state != "hold":
+            draw_text_centered(g, "Stopp: Hand über den Kopf", cx, h - 60 * s, 0.6 * s, GREY, 1)
+    if state == "hold":
+        lines = [
+            ("GESTOPPT" if message else "BEREIT", 2.2, YELLOW, 3),
+            ("Hand über den Kopf heben und 1 s halten = START", 1.0, WHITE, 2),
+        ]
+        if head:
+            lines.append((f"Als Nächstes: {head}", 0.9, WHITE, 2))
+        _panel_text(g, lines, cx, h * 0.28, s)
+    elif state == "wait_ready":
         lines = [("Bitte vollständig ins Bild stellen", 1.2, WHITE, 2)]
         if message:
             lines.insert(0, (message, 0.9, msg_color, 2))
