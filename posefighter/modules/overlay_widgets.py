@@ -303,6 +303,8 @@ def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
         lines += [(t, 1.2, WHITE, 2) for t in chk["summary"]]
         _panel_text(g, lines, w / 2, h * 0.28, s)
         return
+    if chk.get("kind") == "calibrate":
+        return  # das Kalibrier-Panel unten zeigt dieselbe Anweisung schon
     lines = [
         (f"Schritt {chk.get('step', 1)}/{chk.get('steps', 1)}", 0.8, WHITE, 2),
         (chk.get("text", ""), 1.6, YELLOW, 3),
@@ -311,7 +313,7 @@ def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
         lines.append((chk["counter"], 2.6, WHITE, 3))
     if chk.get("false"):
         lines.append((f"Fehlauslösungen: {chk['false']}", 0.8, ORANGE, 2))
-    _panel_text(g, lines, w / 2, h * 0.25, s)
+    _panel_text(g, lines, w / 2, h * 0.40, s)  # unter den roten Warnungen (ab 0,22 h)
 
 
 # ------------------------------------------------------------------------------------------

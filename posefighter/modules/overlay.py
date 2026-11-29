@@ -312,9 +312,16 @@ class Overlay(Module):
                 text = "FÜSSE NICHT IM BILD" if "feet" in missing else "KÖRPER NICHT GANZ IM BILD"
                 self._warning(g, text, size, row)
             feats_hud = data.get("features") or {}
-            if feats_hud.get("turned"):  # Körper gedreht: Laufen gesperrt, Projektil möglich
+            # Projektil nur bei ganz sichtbarer, kalibrierter Person (sonst sieht z. B. jemand,
+            # der frontal vor dem Laptop sitzt, „gedreht“ aus); grüner Hinweis rechts, keine
+            # rote Warnung in der Mitte (dort liegen Warnungen und Anleitung)
+            if feats_hud.get("turned") and status == "ok" and feats_hud.get("calibrated"):
                 text = "PROJEKTIL!" if feats_hud.get("push") else "PROJEKTIL BEREIT"
-                self._warning(g, text, size, row + 2)
+                tw, th = text_size(text, 1.1 * s, 3)
+                x0, y0 = size[0] - tw - 40 * s, 200 * s
+                g.rectangle((x0 - 14 * s, y0 - th - 14 * s), (x0 + tw + 14 * s, y0 + 14 * s),
+                            (0, 90, 0), -1, alpha=0.7)  # fmt: skip
+                draw_text(g, text, (x0, y0), 1.1 * s, WHITE, 3, False)
             if feats_hud.get("facing_mismatch"):
                 self._warning(g, "Kameraseite falsch eingestellt? (--camera_side)", size, row + 1)
             if pose_info.get("num_poses", 0) > 1:
