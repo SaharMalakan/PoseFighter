@@ -288,6 +288,8 @@ class Overlay(Module):
             elif status == "partial":
                 text = "FÜSSE NICHT IM BILD" if "feet" in missing else "KÖRPER NICHT GANZ IM BILD"
                 self._warning(g, text, size, row)
+            if (data.get("features") or {}).get("facing_mismatch"):
+                self._warning(g, "Kameraseite falsch eingestellt? (--camera_side)", size, row + 1)
             if pose_info.get("num_poses", 0) > 1:
                 draw_text(
                     g,

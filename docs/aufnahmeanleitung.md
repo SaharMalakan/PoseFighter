@@ -8,8 +8,8 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
 - [ ] **Seitlich** zur Kamera (Profil), Laptop auf Brusthöhe
 - [ ] **Abstand** 2,5–3,5 m, ganzer Körper von Kopf bis Fuß im Bild
 - [ ] **Licht** auf die der Kamera zugewandte Seite, kein Gegenlicht; HUD zeigt **≥ 25 FPS**
-- [ ] **Blickrichtung** notiert und über die Sessions gemischt (mal nach links, mal nach rechts schauen)
-- [ ] `--collect.notes` mit Raum, Licht, Kleidung, Abstand, Blickrichtung
+- [ ] **Kameraseite** stimmt: `--camera_side left` (Kamera links von der Person) bzw. `right`. Die Person schaut **immer nach vorn zum TV** und dreht sich nie um
+- [ ] `--collect.notes` mit Raum, Licht, Kleidung, Abstand
 
 ## Vorbereitung (Aufnahmeleitung, ca. 10 min)
 
@@ -43,7 +43,7 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
 2. **Kleidung:** Bequem; Hände und Füße sollen sichtbar sein (keine sehr weiten Ärmel/Mäntel). Schuhe dürfen anbleiben. Notieren, was getragen wird (z. B. „schwarzer Hoodie“).
 3. **Protokoll basis** starten (Einzelclips, ca. 86 Clips, alle 25 Clips eine Pause):
    ```
-   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --camera_side left --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"
    ```
    - Erst **2 s seitlich zur Kamera in Kampfhaltung ruhig stehen**, so wie danach aufgenommen bzw. gespielt wird (Kalibrierung, Fortschrittsbalken). Diese Haltung wird der Nullpunkt fürs Lehnen. Steht die Person frontal, erscheint „Bitte seitlich zur Kamera stellen“.
    - **Start/Stopp per Geste:** Danach zeigt der Bildschirm „BEREIT“. Die Person hebt **eine Hand über den Kopf und hält sie 1 s** (gelber Balken, Doppelpiep) → es geht los. Dieselbe Geste stoppt jederzeit (tiefer Piep, „GESTOPPT“; ein laufender Einzelclip wird verworfen und wiederholt), noch einmal = weiter. In `sequenz`/`frei` zählt die Geste während der Aufnahme nicht, dort beendet Esc. Ohne Geste: `--collect.gesture false`.
@@ -52,11 +52,11 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
    - **Pause** nach 25 Clips (30 s, oder früher weiter, wenn die Person ruhig in der Mitte steht).
 4. **Protokoll sequenz** (90 s): Die Person reagiert auf zufällige Cues; dazwischen locker stehen oder zum „Laufen“ vor- oder zurücklehnen.
    ```
-   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml --camera_side left
    ```
-5. **Protokoll frei** (60 s): Alltagsbewegungen nach Anweisung (Winken, Reden, Strecken, Umdrehen …) – **nicht** schlagen/treten/springen. Diese Daten sind entscheidend gegen Fehlauslösungen.
+5. **Protokoll frei** (60 s): Alltagsbewegungen nach Anweisung (Winken, Reden, Strecken, zur Seite gehen …) – **nicht** schlagen/treten/springen. Diese Daten sind entscheidend gegen Fehlauslösungen.
    ```
-   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml
+   uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml --camera_side left
    ```
 6. Fenster mit **Esc** schließen, wenn die Zusammenfassung erscheint. Jeder Clip ist sofort gespeichert – auch ein Abbruch mit Esc verliert nichts.
 
@@ -85,9 +85,8 @@ Links/rechts (Hand, Bein) ist immer **anatomisch aus Sicht der Person** gemeint,
 | P02–P05 | 1× | 1×, wenn möglich | 1× |
 
 - `special` wird nicht aufgenommen.
-- **Blickrichtung mischen:** einmal im Bild nach rechts schauen (wie Spieler 1), einmal nach links. Die Merkmale gleichen die Richtung aus, nicht aber, welche Seite verdeckt ist. Bei P01 je basis-Session eine Richtung, bei P02–P05 abwechselnd.
 - Reihenfolge je Termin: `basis` → `sequenz` → `frei` (die Person ist dann aufgewärmt und kennt die Bewegungen).
-- In `--collect.notes` immer Raum, Licht, Kleidung, Abstand und Blickrichtung notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
+- In `--collect.notes` immer Raum, Licht, Kleidung und Abstand notieren – Teil 2 braucht das für die Auswertung der Generalisierung.
 
 ## Danach (Aufnahmeleitung)
 

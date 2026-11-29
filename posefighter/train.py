@@ -43,7 +43,7 @@ from posefighter.core.action import (
 from posefighter.core.annotations import load_annotations
 from posefighter.core.clip_io import Clip, git_commit, load_clip
 from posefighter.core.landmarks import JOINT_SETS, MIRROR_PERM
-from posefighter.core.normalization import FeatureConfig, normalize_sequence
+from posefighter.core.normalization import FeatureConfig, camera_facing, normalize_sequence
 from posefighter.core.segmentation import SegmentationConfig, cue_windows, segment_window
 from posefighter.paths import PROJECT_ROOT, resolve_path
 
@@ -141,6 +141,7 @@ def clip_features(
         scale=cal.get("torso_len") or None,
         standing_hip_y=cal.get("hip_y"),
         joints=JOINT_SETS.get(fcfg.joint_set, JOINT_SETS["body"]),
+        facing=camera_facing(meta.get("camera_side")),  # wie bei der Aufnahme; alt: automatisch
         facing_threshold=fcfg.facing_threshold,
         min_visibility=fcfg.min_visibility,
         max_shoulder_width=fcfg.max_shoulder_width,

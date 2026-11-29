@@ -265,3 +265,13 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 **Entscheidung:** `collect.gesture: true`: Hand über den Kopf (Handgelenk ≥ 0,4 Rumpflängen über der Nase, sichtbar, 1 s gehalten) startet bzw. stoppt die Aufnahme. Nach der Kalibrierung (auch nach einem Besucherwechsel) wartet der Ablauf im neuen Zustand `hold` auf den Start. Stopp während eines Einzelclips verwirft den Clip (er wird wiederholt, nichts Halbes landet in den Daten). In `sequenz`/`frei` wird die Geste während der Aufnahme ignoriert, weil dort Strecken/Winken vorkommen.
 
 **Begründung:** Gäste sollen ohne Tastatur starten und pausieren können. MediaPipe Pose liefert keine Finger, eine offene Handfläche ist nicht zuverlässig erkennbar; „Hand über den Kopf“ ist robust und kommt in keiner Klasse vor (Block: Hände vor dem Gesicht, Sprung: kürzer als 1 s). Im Code ist der Standard `False` (alte Tests und Abläufe unverändert), in `config.yml` an.
+
+## 2026-11-29 – Feste Kameraseite statt Umdrehen
+
+**Planänderung:** Der TV steht vor der Person, die Kamera seitlich. Die Person schaut beim Aufnehmen und Spielen immer nach vorn zum TV und dreht sich nie um. Das ersetzt das Spiegelprinzip vom 2026-10-25 (Person dreht sich mit der Figur um).
+
+**Umsetzung:** `camera_side: left|right` in config.yml (Standard `left`) und `--camera_side`. Daraus folgt die feste Blickrichtung im ungespiegelten Bild: Kamera links → `facing` −1 (die Kamera sieht die linke Körperseite, die Nase zeigt im Bild nach links), Kamera rechts → +1. Hergeleitet aus der Geometrie, beim Live-Check mit Person zu bestätigen. Die Erkennung aus der Pose (`facing_score`) überschreibt nichts mehr; widerspricht sie länger als 1 s eindeutig, zeigt das HUD „Kameraseite falsch eingestellt?“. Clips speichern `camera_side` in den Metadaten, `train.py` nutzt es für die Merkmale (alte Clips ohne Angabe: automatisch wie bisher). Aufnahmen mit Kamera links und rechts sind im Körperframe gleichwertig und werden gemeinsam trainiert (Test: derselbe Clip horizontal gespiegelt, Gelenknamen unverändert, ergibt dieselben Merkmale).
+
+**Entfernt:** Mischen der Blickrichtung im Aufnahmeplan, „Umdrehen“ im Frei-Protokoll, Test in beiden Blickrichtungen im Live-Check.
+
+**Offen für Teil C:** Seitenwechsel der Figuren im Spiel per Umschalter (Taste, später evtl. automatisch); kehrt nur die Gamepad-Richtung um, Daten und Modell bleiben gleich.

@@ -515,6 +515,7 @@ class Collector:
             "fps_measured": (n - 1) / dur if dur > 0 else 0.0,
             "image_size": self._image_size if n else None,
             "mirrored_display": bool(self.context.get("mirrored", True)),
+            "camera_side": self.context.get("camera_side"),
             "camera": self.context.get("camera"),
             "pose_model": self.context.get("pose_model"),
             "num_poses": self.context.get("num_poses"),

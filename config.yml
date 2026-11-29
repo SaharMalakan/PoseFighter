@@ -13,6 +13,9 @@ recorder:
   file: record/session.pickle
   record: [poseDetector]
   replay: [poseDetector]
+camera_side: left            # Kamera steht links | rechts von der Person; sie schaut immer nach vorn
+                              # zum TV → feste Blickrichtung (die Erkennung aus der Pose warnt nur,
+                              # wenn es nicht passt: „Kameraseite falsch eingestellt?“)
 
 camera:
   device_index: 0

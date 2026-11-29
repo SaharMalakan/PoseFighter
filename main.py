@@ -47,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser("PoseFighter", description=__doc__)
     p.add_argument("--app", choices=["live", "collect"])
     p.add_argument("--mode", choices=["none", "record", "replay"])
+    p.add_argument("--camera_side", choices=["left", "right"], help="Kamera links/rechts von mir")
     p.add_argument("--recorder.file")
     p.add_argument("--engine.speed", type=int, choices=range(0, 6))
     p.add_argument("--engine.history", type=int)
