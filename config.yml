@@ -19,7 +19,8 @@ camera_side: left            # Kamera steht links | rechts von der Person; sie s
 
 camera:
   device_index: 0
-  backend: dshow              # dshow | msmf | any  (Windows: dshow + MJPG meist schnell)
+  backend: msmf               # dshow | msmf | any  (Laptop-Kamera: dshow lieferte zeitweise ~1 FPS
+                              # und schwarzes Bild, msmf läuft stabil – 2026-11-29)
   width: 1280
   height: 720
   fps: 30
