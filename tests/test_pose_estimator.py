@@ -140,12 +140,12 @@ def test_camera_falls_back_when_black(monkeypatch):
     from posefighter.core import camera as C
 
     opened: list = []
-    monkeypatch.setattr(C, "open_capture", _fake_open({"dshow MJPG 640x480"}, opened))
-    cfg = C.CameraConfig(width=640, height=480, mjpg=True, self_test_s=0.2)
+    monkeypatch.setattr(C, "open_capture", _fake_open({"dshow MJPG 1280x720"}, opened))
+    cfg = C.CameraConfig(width=1280, height=720, mjpg=True, self_test_s=0.2)
     cap, info, active = C.open_with_fallback(cfg)
-    assert [v for v, _ in opened] == ["dshow MJPG 640x480", "dshow YUY2 640x480"]
+    assert [v for v, _ in opened] == ["dshow MJPG 1280x720", "dshow YUY2 640x360"]
     assert opened[0][1].released and not cap.released  # schwarze Variante freigegeben
-    assert info.variant == "dshow YUY2 640x480" and info.test_ok and active.mjpg is False
+    assert info.variant == "dshow YUY2 640x360" and info.test_ok and active.mjpg is False
     assert info.test_brightness > 10 and info.test_fps >= 15
 
 
@@ -153,8 +153,8 @@ def test_camera_all_black_keeps_best_and_flags(monkeypatch):
     from posefighter.core import camera as C
 
     opened: list = []
-    black = {"dshow MJPG 640x480", "dshow YUY2 640x480", "msmf YUY2 640x480"}
+    black = {"dshow MJPG 1280x720", "dshow YUY2 640x360", "msmf YUY2 1280x720"}
     monkeypatch.setattr(C, "open_capture", _fake_open(black, opened))
-    cap, info, _ = C.open_with_fallback(C.CameraConfig(width=640, height=480, self_test_s=0.2))
+    cap, info, _ = C.open_with_fallback(C.CameraConfig(width=1280, height=720, self_test_s=0.2))
     assert len(opened) == 3 and info.test_ok is False  # HUD: „KAMERA BELEGT?“
     assert sum(not c.released for _, c in opened) == 1 and not cap.released

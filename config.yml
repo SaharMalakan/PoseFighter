@@ -20,8 +20,8 @@ camera_side: left            # Kamera steht links | rechts von der Person; sie s
 camera:
   device_index: 0
   backend: dshow              # dshow | msmf | any  (msmf öffnet auf dem Laptop erst nach 30–35 s)
-  width: 640                  # die Pose-Inferenz nutzt ohnehin 640 px Breite; kleinere Leinwand
-  height: 480                 # = weniger Zeichenaufwand (720p: nur 6–11 FPS mit GUI)
+  width: 1280                 # 16:9 = voller Bildwinkel. 640x480 (4:3) ist bei dieser Kamera nur ein
+  height: 720                 # Mittelausschnitt (gemessen) – man sah nur den Kopf, Fenster zu klein
   fps: 30
   mjpg: true                  # dshow+MJPG: 30 FPS, öffnet in ~3 s. Schwarz/1 FPS kam von einem
                               # anderen Prozess an der Kamera → Selbsttest + Ersatzvarianten
