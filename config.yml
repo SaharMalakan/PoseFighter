@@ -112,8 +112,6 @@ collect:
   gesture: true               # Hand über den Kopf (1 s halten) = Start/Stopp; false = startet sofort
   gesture_hold_s: 1.0
   gesture_margin: 0.4         # Handgelenk so viele Rumpflängen über der Nase (Block bleibt darunter)
-  hand_up_discard_s: 0.5      # Hand über dem Kopf im Einzelclip: im Pre-Roll sofort, nach LOS ab
-                              # so vielen Sekunden verwerfen → Start/Stopp-Geste nie in den Daten
 
 segmentation:
   relevant_joints:            # Indizes, "root" (Hüftmitte) oder "head" (Kopfversatz)
