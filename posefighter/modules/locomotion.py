@@ -7,7 +7,13 @@ import time
 from SignalHub import Module
 
 from posefighter.config import cfg_get
-from posefighter.core.locomotion import CALIBRATING, HeadLeanController, LocomotionConfig
+from posefighter.core.collector import Beeper
+from posefighter.core.locomotion import (
+    CALIBRATING,
+    HeadLeanController,
+    LeanCheck,
+    LocomotionConfig,
+)
 
 
 class LocomotionModule(Module):
@@ -24,6 +30,8 @@ class LocomotionModule(Module):
         self._last_ts: int | None = None
         self._cal_count = -1
         self._prev: dict = {}
+        self.check: LeanCheck | None = None  # --app check: geführter Live-Check
+        self.beeper = Beeper(False)
 
     def start(self, data: dict) -> dict:
         self.ctrl = HeadLeanController(
@@ -36,6 +44,11 @@ class LocomotionModule(Module):
             "facing": 1,
             "new": False,
         }
+        cfg = data["config"]
+        if cfg_get(cfg, "app") == "check":
+            self.check = LeanCheck.load(cfg_get(cfg, "check.protocol", "protocols/check.yml"))
+            self.beeper = Beeper(bool(cfg_get(cfg, "collect.beep", True)))
+            self._prev["check"] = self.check.status()
         return {"locomotion": self._prev}
 
     def step(self, data: dict) -> dict:
@@ -75,6 +88,13 @@ class LocomotionModule(Module):
             early_press=self.ctrl.cfg.early_press,
             new=True,
         )
+        if self.check is not None:
+            was_finished = self.check.finished
+            if self.check.update(t_s, loc):
+                self.beeper.beep(1200, 120, times=3 if self.check.finished else 1)
+            if self.check.finished and not was_finished:
+                self.ctrl.reset()
+            loc["check"] = self.check.status(t_s)
         self._prev = loc
         return {"locomotion": loc}
 

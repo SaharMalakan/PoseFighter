@@ -45,7 +45,7 @@ def str2bool(value: str) -> bool:
 def build_parser() -> argparse.ArgumentParser:
     """Alle CLI-Argumente in Punktnotation. Default ist immer ``None`` = Wert aus config.yml."""
     p = argparse.ArgumentParser("PoseFighter", description=__doc__)
-    p.add_argument("--app", choices=["live", "collect"])
+    p.add_argument("--app", choices=["live", "collect", "check"])
     p.add_argument("--mode", choices=["none", "record", "replay"])
     p.add_argument("--camera_side", choices=["left", "right"], help="Kamera links/rechts von mir")
     p.add_argument("--recorder.file")

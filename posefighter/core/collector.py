@@ -23,7 +23,7 @@ import json
 import logging
 import sys
 import threading
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, fields
 from datetime import datetime
 from pathlib import Path
@@ -192,6 +192,8 @@ class Collector:
         self.cues = build_cues(self.protocol) if self.mode == "sequence" else []
         self.prompts = build_prompts(self.protocol) if self.mode == "free" else []
         self.total = len(self.queue)
+        self.label_total = Counter(spec.label for spec in self.queue)  # Zähler pro Klasse
+        self.label_done: Counter[str] = Counter()
         self.finished_items = 0
         self.saved: list[dict[str, Any]] = []
         self.counts = {"ok": 0, "auto_rejected": 0, "discarded": 0}
@@ -469,6 +471,7 @@ class Collector:
         self.queue.pop(0)
         if ok:
             self.finished_items += 1
+            self.label_done[spec.label] += 1
             self._message = ("Gespeichert ✓", True)
         elif spec.retry < self.cfg.max_retries:
             spec.retry += 1
@@ -476,6 +479,7 @@ class Collector:
             self._message = (f"Wiederholen: {reason}", False)
         else:
             self.finished_items += 1
+            self.label_done[spec.label] += 1
             self._message = (f"Abgelehnt: {reason}", False)
         self._write_session()
         self._reset_buffers()
@@ -632,6 +636,8 @@ class Collector:
         if spec is not None:
             variant = self._variant_text(spec.label, spec.variant)
             out.update(
+                class_count=f"{min(self.label_done[spec.label] + 1, self.label_total[spec.label])}"
+                f"/{self.label_total[spec.label]}",
                 title=self._label_text(spec.label)
                 if self.mode == "clips"
                 else self.protocol.name.upper(),

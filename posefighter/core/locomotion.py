@@ -243,3 +243,121 @@ class HeadLeanController:
             return 0, None
         self._last_tap_t = t_s
         return self.direction, "tap"
+
+
+# ------------------------------------------------------------------------------------------
+# Geführter Live-Check (--app check): Anweisung + Zähler, nur Anzeige und Zählen
+# ------------------------------------------------------------------------------------------
+
+
+@dataclass
+class CheckStep:
+    """Ein Schritt aus ``protocols/check.yml``."""
+
+    text: str
+    kind: str  # calibrate | tap | hold | quiet
+    direction: int = 0  # tap/hold: +1 vor, −1 zurück
+    count: int = 1
+    hold_s: float = 2.0  # hold: so lange gelehnt halten
+    duration_s: float = 5.0  # quiet: so lange ruhig stehen
+
+
+class LeanCheck:
+    """Zählt die Ereignisse des :class:`HeadLeanController` gegen eine Schrittliste.
+
+    Passende Klicks/Halten zählen für den Schritt, alle anderen Klicks/Halte-Starts nach der
+    Kalibrierung als Fehlauslösung. :meth:`update` gibt ``True`` zurück, wenn ein Schritt
+    erreicht ist (für den Piepton)."""
+
+    def __init__(self, steps: list[CheckStep]) -> None:
+        self.steps = steps
+        self.index = 0
+        self.done = 0
+        self.false = 0
+        self.results: list[dict[str, Any]] = []
+        self._t_step: float | None = None
+        self._holding = False
+
+    @classmethod
+    def load(cls, path: str) -> LeanCheck:
+        import yaml
+
+        from posefighter.paths import resolve_path
+
+        with resolve_path(path).open(encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+        return cls([CheckStep(**s) for s in raw.get("steps", [])])
+
+    @property
+    def finished(self) -> bool:
+        return self.index >= len(self.steps)
+
+    @property
+    def step(self) -> CheckStep | None:
+        return None if self.finished else self.steps[self.index]
+
+    def update(self, t_s: float, loco: dict[str, Any]) -> bool:
+        """Ein neuer Frame mit dem ``locomotion``-Signal."""
+        step = self.step
+        if step is None:
+            return False
+        if self._t_step is None:
+            self._t_step = t_s
+        event = loco.get("event")
+        if step.kind == "calibrate":
+            return self._advance(t_s) if loco.get("state") != CALIBRATING else False
+        if event == "tap":
+            if step.kind == "tap" and int(loco.get("move_tap", 0)) == step.direction:
+                self.done += 1
+            else:
+                self.false += 1
+        elif event == "hold_start":
+            if step.kind == "hold" and int(loco.get("direction", 0)) == step.direction:
+                self._holding = True
+            else:
+                self.false += 1
+        elif event == "hold_end":
+            self._holding = False  # zu früh losgelassen: zählt nicht, ist aber kein Fehler
+        if (
+            step.kind == "hold"
+            and self._holding
+            and float(loco.get("lean_duration_s", 0.0)) >= step.hold_s
+        ):
+            self._holding = False
+            self.done += 1
+        if step.kind == "quiet" and t_s - self._t_step >= step.duration_s:
+            return self._advance(t_s)
+        if step.kind in ("tap", "hold") and self.done >= step.count:
+            return self._advance(t_s)
+        return False
+
+    def _advance(self, t_s: float) -> bool:
+        step = self.steps[self.index]
+        target = step.count if step.kind in ("tap", "hold") else 1
+        done = self.done if step.kind in ("tap", "hold") else 1
+        self.results.append({"text": step.text, "kind": step.kind, "done": done,
+                             "target": target, "false": self.false})  # fmt: skip
+        self.index += 1
+        self.done = self.false = 0
+        self._t_step = t_s
+        self._holding = False
+        return True
+
+    def status(self, t_s: float | None = None) -> dict[str, Any]:
+        """Signal für das Overlay: Anweisung, Zähler, am Ende die Zusammenfassung."""
+        out: dict[str, Any] = {"step": self.index + 1, "steps": len(self.steps)}
+        step = self.step
+        if step is None:
+            lean = [r for r in self.results if r["kind"] in ("tap", "hold")]
+            ok = sum(r["done"] for r in lean)
+            target = sum(r["target"] for r in lean)
+            false = sum(r["false"] for r in self.results)
+            out["summary"] = [f"Erkannt {ok}/{target}", f"Fehlauslösungen {false}"]
+            return out
+        out["text"] = step.text
+        if step.kind in ("tap", "hold"):
+            out["counter"] = f"{self.done}/{step.count}"
+        elif step.kind == "quiet" and t_s is not None and self._t_step is not None:
+            out["counter"] = f"noch {max(0.0, step.duration_s - (t_s - self._t_step)):.0f} s"
+        out["false"] = self.false
+        return out

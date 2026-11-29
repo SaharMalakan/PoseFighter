@@ -3,7 +3,7 @@
 # (nur Argumente, die in main.py registriert sind). Relative Pfade gelten ab dem Projektordner.
 
 applicationame: PoseFighter   # (sic) SignalHub liest diesen Schlüssel – nur als QSettings-Name, nicht als Fenstertitel
-app: live                     # live | collect
+app: live                     # live | collect | check (geführter Live-Check)
 mode: none                    # none | record | replay (SignalHub)
 engine:
   speed: 5                    # 5 = "Realtime" (QTimer 1 ms); die Kamera taktet die Pipeline
@@ -97,6 +97,9 @@ display:                      # Anzeigenamen (HUD/Cues); fehlende Labels werden 
   variants_by_label:          # Varianten je Klasse (Vorrang vor variants)
     punch: {left: linke Hand, right: rechte Hand}
     kick: {left: linkes Bein, right: rechtes Bein}
+
+check:                        # --app check: geführter Live-Check (Anweisung + Zähler im Bild)
+  protocol: protocols/check.yml
 
 collect:
   participant: P00
