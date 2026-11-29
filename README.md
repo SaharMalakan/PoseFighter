@@ -14,8 +14,8 @@ uv run python main.py --camera_side left
 uv run python main.py --mode record --recorder.file record/lehnen.pickle   # mit Aufzeichnung
 uv run python main.py --mode replay --recorder.file record/lehnen.pickle   # Replay (Menü Canvas → Locomotion)
 
-# Aufnehmen (Pn = Pseudonym, Notizen: Raum, Licht, Kleidung, Abstand; --camera_side: Kamera links|rechts von dir)
-uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --camera_side left --collect.notes "..."
+# Aufnehmen: 3 Runden basis am Stück (je Runde eine Session, dazwischen 60 s Pause; Start/Stopp: Hand über den Kopf)
+uv run python main.py --app collect --collect.participant P00 --collect.protocol protocols/basis.yml --collect.rounds 3 --camera_side left
 uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml --camera_side left --collect.notes "..."
 uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml --camera_side left --collect.notes "..."
 
@@ -98,6 +98,10 @@ Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein
 | n / p | nächster / vorheriger Clip bzw. Cue |
 | u | automatische Werte übernehmen |
 | q / Esc | speichern und beenden |
+
+## Projektil
+
+Fernangriff (Klasse intern `special`, Anzeige „PROJEKTIL“): Körper um 90° drehen – Brust **oder** Rücken zur Kamera, Füße mit – und eine Hand Richtung TV stoßen. „Gedreht“ erkennt eine Regel aus Schulter-, Hüftbreite und Fußlänge im Bild (2 von 3, `projectile:` in config.yml); dann ist das Laufen gesperrt und das HUD zeigt „PROJEKTIL BEREIT“. Im Profil gibt es nie ein Projektil, gedreht wird ein Schlag zum Projektil (`core.action.resolve_action`).
 
 ## Spielfläche und Kamera
 

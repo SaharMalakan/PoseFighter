@@ -19,13 +19,15 @@ camera_side: left            # Kamera steht links | rechts von der Person; sie s
 
 camera:
   device_index: 0
-  backend: msmf               # dshow | msmf | any  (Laptop-Kamera: dshow lieferte zeitweise ~1 FPS
-                              # und schwarzes Bild, msmf läuft stabil – 2026-11-29)
-  width: 1280
-  height: 720
+  backend: dshow              # dshow | msmf | any  (msmf öffnet auf dem Laptop erst nach 30–35 s)
+  width: 640                  # die Pose-Inferenz nutzt ohnehin 640 px Breite; kleinere Leinwand
+  height: 480                 # = weniger Zeichenaufwand (720p: nur 6–11 FPS mit GUI)
   fps: 30
-  mjpg: false                 # true liefert bei der Laptop-Kamera YUY2 mit ~1 FPS + schwarzes Bild
-                              # (2026-11-29); ohne MJPG-Anforderung 1280x720 YUY2 @ 30 FPS
+  mjpg: true                  # dshow+MJPG: 30 FPS, öffnet in ~3 s. Schwarz/1 FPS kam von einem
+                              # anderen Prozess an der Kamera → Selbsttest + Ersatzvarianten
+  self_test_s: 1.5            # nach dem Öffnen (2. Hälfte) Helligkeit > 10 und ≥ self_test_min_fps,
+  self_test_min_fps: 8        # sonst dshow YUY2 640x480, dann msmf 640x480 (camera.FALLBACKS).
+                              # 8, weil die Kamera bei Abendlicht nur ~16 FPS liefert (kein Fehler)
   exposure: null              # null = Auto-Belichtung; z. B. -5 = manuell (DSHOW, log2 s) für
                               # volle 30 FPS bei wenig Licht – Auto senkt dann die Bildrate
   mirror: true                # nur für die Anzeige, NICHT für Inferenz/Merkmale (Körperframe)
@@ -92,12 +94,28 @@ labels: [idle, lean, jump, crouch, punch, kick, block, special]
 
 display:                      # Anzeigenamen (HUD/Cues); fehlende Labels werden groß geschrieben angezeigt
   labels: {idle: RUHE, lean: LEHNEN, jump: SPRUNG, crouch: DUCKEN, punch: SCHLAG, kick: TRITT,
-           block: BLOCK, special: SPEZIAL}
+           block: BLOCK, special: PROJEKTIL}
   variants: {left: links, right: rechts, forward_tap: "vor, kurz", back_tap: "zurück, kurz",
-             forward_hold: "vor, halten", back_hold: "zurück, halten"}
+             forward_hold: "vor, halten", back_hold: "zurück, halten",
+             zur_kamera: "Brust zur Kamera", weg_von_kamera: "Rücken zur Kamera"}
   variants_by_label:          # Varianten je Klasse (Vorrang vor variants)
     punch: {left: linke Hand, right: rechte Hand}
     kick: {left: linkes Bein, right: rechtes Bein}
+
+projectile:                   # Projektil = Körper um 90° gedreht (Brust oder Rücken zur Kamera) +
+                              # Hand stößt Richtung TV. Merkmale in Rumpflängen, von vorn/hinten gleich.
+                              # Echte Profil-Frames (P00, 1922): Schulter P95 0,47, Hüfte P95 0,26,
+                              # Fuß P5 0,26; gedreht (Synthetik, Fotos): Schulter ~0,8, Hüfte ~0,4, Fuß ~0,1
+  shoulders_on: 0.6           # gedreht, wenn 2 von 3 zutreffen: Schulterbreite > 0,6
+  hips_on: 0.30               # Hüftbreite > 0,30
+  foot_on: 0.20               # Fußlänge Ferse→Zehe < 0,20 (im Profil lang, zeigt zum TV)
+  shoulders_off: 0.5          # Hysterese: bleibt gedreht, solange 2 von 3 hier zutreffen
+  hips_off: 0.25
+  foot_off: 0.25
+  min_s: 0.15                 # Wechsel erst nach so langer Bestätigung
+  push_speed: 3.0             # Stoß: schnellere Hand Richtung TV > 3 Rumpflängen/s …
+  push_reach: 0.6             # … und danach Handgelenk > 0,6 vor der Schultermitte
+  push_window_s: 0.4
 
 check:                        # geführter Check in der Live-Ansicht (Anweisung + Zähler im Bild)
   protocol: protocols/check.yml
@@ -118,6 +136,8 @@ collect:
   min_key_visibility: 0.5
   max_gap_ms: 200
   max_retries: 2
+  rounds: 1                   # Runden am Stück (--collect.rounds 3); jede Runde = neue Session
+  round_break_s: 60           # Pause zwischen den Runden (großer Countdown)
   gesture: true               # Hand über den Kopf (1 s halten) = Start/Stopp; false = startet sofort
   gesture_hold_s: 1.0
   gesture_margin: 0.4         # Handgelenk so viele Rumpflängen über der Nase (Block bleibt darunter)

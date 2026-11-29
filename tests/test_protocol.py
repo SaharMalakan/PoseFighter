@@ -20,9 +20,15 @@ def test_basis_plan_length_and_variants():
     proto = Protocol.load("protocols/basis.yml")
     proto.validate(LABELS)
     plan = build_plan(proto)
-    assert len(plan) == 16 + 16 + 10 + 10 + 10 + 16 + 8  # special hat reps 0
+    assert len(plan) == 16 + 16 + 10 + 10 + 10 + 16 + 8 + 16  # + special (Projektil)
     counts = Counter((c.label, c.variant) for c in plan)
     assert counts[("punch", "left")] == counts[("punch", "right")] == 8
+    # Projektil: je 8 mit Brust und mit Rücken zur Kamera, eigene Anweisung je Variante
+    assert counts[("special", "zur_kamera")] == counts[("special", "weg_von_kamera")] == 8
+    special = {c.variant: c for c in plan if c.label == "special"}
+    assert "Brust" in special["zur_kamera"].instruction
+    assert "Rücken" in special["weg_von_kamera"].instruction
+    assert special["zur_kamera"].duration_s == 3.5 and special["zur_kamera"].extra == {}
     lean_variants = ("forward_tap", "back_tap", "forward_hold", "back_hold")
     assert {counts[("lean", v)] for v in lean_variants} == {4}
     assert [c.idx for c in plan] == list(range(len(plan)))
@@ -53,6 +59,7 @@ def test_reps_override():
     plan = build_plan(Protocol.load("protocols/basis.yml"), reps_override=2)
     assert Counter(c.label for c in plan) == {
         "punch": 2, "kick": 2, "jump": 2, "crouch": 2, "block": 2, "lean": 2, "idle": 2,
+        "special": 2,
     }  # fmt: skip
 
 

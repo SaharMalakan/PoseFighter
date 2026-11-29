@@ -31,8 +31,14 @@ from posefighter.core.landmarks import (
     FACING_PAIRS,
     JOINT_SETS,
     LEFT_ANKLE,
+    LEFT_FOOT,
+    LEFT_HEEL,
+    LEFT_HIP,
     LEFT_SHOULDER,
     RIGHT_ANKLE,
+    RIGHT_FOOT,
+    RIGHT_HEEL,
+    RIGHT_HIP,
     RIGHT_SHOULDER,
     VIS,
     head_center,
@@ -98,6 +104,33 @@ CAMERA_SIDE_FACING: dict[str, int] = {"left": -1, "right": 1}
 def camera_facing(camera_side: str | None) -> int | None:
     """Feste Blickrichtung aus ``camera_side`` (``None`` = automatisch aus der Pose)."""
     return CAMERA_SIDE_FACING.get(str(camera_side).lower()) if camera_side else None
+
+
+def turn_metrics(lm_img: np.ndarray, image_size: tuple[int, int] | list[int]) -> np.ndarray:
+    """``[..., 3]``: Schulterbreite, Hüftbreite und Fußlänge (Ferse→Zehe) im Bild, in
+    Rumpflängen (aspektkorrigiert). Von vorne und von hinten gleich – im Profil schmal, schmal,
+    lang (der Fuß zeigt zum TV), um 90° gedreht breit, breit, kurz (der Fuß zeigt zur Kamera
+    oder weg). Fußlänge: Mittel beider Seiten, gewichtet mit der Sichtbarkeit (die besser
+    sichtbare Seite zählt mehr). Bewusst NICHT der Abstand der Füße (Kampfhaltung)."""
+    lm = np.asarray(lm_img, dtype=np.float64)
+    xy = aspect_xy(lm, image_size)
+    torso = torso_length(xy)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        shoulders = np.abs(xy[..., LEFT_SHOULDER, 0] - xy[..., RIGHT_SHOULDER, 0]) / torso
+        hips = np.abs(xy[..., LEFT_HIP, 0] - xy[..., RIGHT_HIP, 0]) / torso
+        lengths = np.stack(
+            [
+                np.linalg.norm(xy[..., LEFT_FOOT, :] - xy[..., LEFT_HEEL, :], axis=-1),
+                np.linalg.norm(xy[..., RIGHT_FOOT, :] - xy[..., RIGHT_HEEL, :], axis=-1),
+            ],
+            axis=-1,
+        )
+        vis = np.nan_to_num(lm[..., [LEFT_HEEL, RIGHT_HEEL], VIS]) * np.nan_to_num(
+            lm[..., [LEFT_FOOT, RIGHT_FOOT], VIS]
+        )
+        vis = np.where(np.isfinite(lengths), vis, 0.0)
+        foot = (np.nan_to_num(lengths) * vis).sum(-1) / vis.sum(-1) / torso
+    return np.stack([shoulders, hips, foot], axis=-1)
 
 
 def next_facing(facing: int, score: float, threshold: float) -> int:
@@ -260,6 +293,58 @@ class FeatureConfig:
 
 
 @dataclass
+class TurnConfig:
+    """Abschnitt ``projectile`` in config.yml: Körper um 90° gedreht + Stoß Richtung TV."""
+
+    shoulders_on: float = 0.6  # Schulterbreite > … (Rumpflängen) zählt als „gedreht“
+    hips_on: float = 0.30
+    foot_on: float = 0.20  # Fußlänge < …
+    shoulders_off: float = 0.5  # Hysterese: gedreht bleibt, solange 2 von 3 hier zutreffen
+    hips_off: float = 0.25
+    foot_off: float = 0.25
+    min_s: float = 0.15  # Zustandswechsel erst nach so langer Bestätigung
+    push_speed: float = 3.0  # Hand Richtung TV schneller als … Rumpflängen/s
+    push_reach: float = 0.6  # danach Handgelenk so weit vor der Schultermitte (Richtung TV)
+    push_window_s: float = 0.4  # so lange nach der schnellen Bewegung muss der Arm gestreckt sein
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any] | None) -> TurnConfig:
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in (d or {}).items() if k in known and v is not None})
+
+
+def turn_votes(metrics: np.ndarray, cfg: TurnConfig, on: bool = True) -> np.ndarray:
+    """Wie viele der 3 Merkmale „gedreht“ sagen (``on``) bzw. noch sagen (Hysterese)."""
+    sh, hip, foot = (np.asarray(metrics, np.float64)[..., i] for i in range(3))
+    with np.errstate(invalid="ignore"):
+        if on:
+            v = [sh > cfg.shoulders_on, hip > cfg.hips_on, foot < cfg.foot_on]
+        else:
+            v = [sh > cfg.shoulders_off, hip > cfg.hips_off, foot < cfg.foot_off]
+    return np.sum(v, axis=0)
+
+
+class TurnDetector:
+    """„Gedreht“ (≥ 2 von 3 Merkmalen) mit Hysterese und Mindestdauer ``min_s``."""
+
+    def __init__(self, cfg: TurnConfig | None = None) -> None:
+        self.cfg = cfg or TurnConfig()
+        self.turned = False
+        self._since: float | None = None
+
+    def update(self, metrics: np.ndarray, t_s: float) -> bool:
+        votes = turn_votes(metrics, self.cfg, on=not self.turned)
+        candidate = bool(votes >= 2)
+        if candidate == self.turned:
+            self._since = None
+        elif self._since is None:
+            self._since = t_s
+        elif t_s - self._since >= self.cfg.min_s:
+            self.turned, self._since = candidate, None
+        return self.turned
+
+
+@dataclass
 class Calibration:
     """Ergebnis der Kalibrierung (siehe :mod:`posefighter.core.calibration`)."""
 
@@ -307,8 +392,12 @@ class Measurement:
 class FeatureExtractor:
     """Streaming-Merkmale pro Frame (Preprocessor-Modul, später der Live-Loop in Teil 3)."""
 
-    def __init__(self, cfg: FeatureConfig | None = None) -> None:
+    def __init__(self, cfg: FeatureConfig | None = None, turn: TurnConfig | None = None) -> None:
         self.cfg = cfg or FeatureConfig()
+        self.turn = TurnDetector(turn)
+        self._prev_wrists: tuple[float, np.ndarray] | None = None
+        self._push_t = -1e9
+        self._push_hand = 0
         self.joints = JOINT_SETS.get(self.cfg.joint_set, JOINT_SETS["body"])
         self.calibration: Calibration | None = None
         self.facing = self.cfg.fixed_facing or 1  # sonst 1, bis die Pose eindeutig ist
@@ -396,6 +485,7 @@ class FeatureExtractor:
         else:
             scale, hip_y0 = m.torso_len, m.hip_y
         joints = normalize_joints(lm_img, image_size, scale, self.joints, m.facing)
+        turned, push, metrics = self._projectile(lm_img, image_size, scale, m)
         smooth = self._display_filter(np.asarray(lm_img[:, :2], np.float64), m.t_s)
         return {
             "valid": True,
@@ -405,6 +495,9 @@ class FeatureExtractor:
             "facing": m.facing,
             "facing_score": m.facing_score,
             "facing_mismatch": m.facing_mismatch_s >= 1.0,
+            "turned": turned,
+            "push": push,
+            "turn_metrics": metrics,
             "joints_norm": joints.astype(np.float32),
             "vis": np.asarray(lm_img[list(self.joints), VIS], np.float32),
             "root_vel": (np.nan_to_num(m.hip_vel) / scale).astype(np.float32),
@@ -418,6 +511,33 @@ class FeatureExtractor:
             "lm_smooth": smooth.astype(np.float32),
         }
 
+    def _projectile(
+        self, lm_img: np.ndarray, image_size, scale: float, m: Measurement
+    ) -> tuple[bool, bool, np.ndarray]:
+        """``(gedreht, Stoß Richtung TV, Merkmale)``. x zeigt im Körperframe zum TV (die
+        Blickrichtung bleibt beim Drehen fest); links/rechts der Hände egal, die schnellere zählt
+        (MediaPipe vertauscht sie von hinten oft)."""
+        metrics = turn_metrics(lm_img, image_size)
+        turned = self.turn.update(metrics, m.t_s)
+        pts = normalize_joints(
+            lm_img, image_size, scale, [LEFT_SHOULDER, RIGHT_SHOULDER, 15, 16], m.facing
+        )
+        wrists = pts[2:, 0]
+        reach = wrists - pts[:2, 0].mean()
+        if self._prev_wrists is not None and m.t_s > self._prev_wrists[0]:
+            speed = (wrists - self._prev_wrists[1]) / (m.t_s - self._prev_wrists[0])
+            hand = int(np.nanargmax(np.nan_to_num(speed, nan=-np.inf)))
+            if np.isfinite(speed[hand]) and speed[hand] > self.turn.cfg.push_speed:
+                self._push_t, self._push_hand = m.t_s, hand
+        self._prev_wrists = (m.t_s, wrists)
+        cfg = self.turn.cfg
+        push = (
+            turned
+            and m.t_s - self._push_t <= cfg.push_window_s
+            and bool(reach[self._push_hand] > cfg.push_reach)
+        )
+        return turned, push, metrics.astype(np.float32)
+
     def _invalid(self, m: Measurement, frame_idx: int) -> dict[str, Any]:
         n = len(self.joints)
         nan = float("nan")
@@ -429,6 +549,9 @@ class FeatureExtractor:
             "facing": m.facing,
             "facing_score": nan,
             "facing_mismatch": False,
+            "turned": self.turn.turned,
+            "push": False,
+            "turn_metrics": np.full(3, np.nan),
             "joints_norm": np.full((n, 2), np.nan, np.float32),
             "vis": np.zeros(n, np.float32),
             "root_vel": np.zeros(2, np.float32),

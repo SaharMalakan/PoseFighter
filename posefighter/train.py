@@ -88,8 +88,8 @@ class Sample:
 
 
 def class_list(cfg: dict[str, Any]) -> list[str]:
-    """Klassen aus config.yml ohne ``special`` (entfällt bis zur Demo)."""
-    return [c for c in cfg.get("labels", []) if c != "special"]
+    """Klassen aus config.yml (``special`` = Projektil)."""
+    return list(cfg.get("labels", []))
 
 
 def clip_labels(

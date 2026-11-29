@@ -17,4 +17,6 @@ classes:
   lean:   {reps: 16, variants: [forward_tap, back_tap, forward_hold, back_hold], duration_s: 3.5,
            instructions: {tap: "Oberkörper kurz lehnen und sofort zurück", hold: "Oberkörper lehnen, ca. 1,5 s halten, zurück"}}
   idle:   {reps: 8, duration_s: 4.0, instruction: "Locker in Kampfhaltung stehen, wippen, NICHT angreifen"}
-  special: {reps: 0, instruction: "Beide Hände gleichzeitig nach vorne stoßen"}
+  special: {reps: 16, variants: [zur_kamera, weg_von_kamera], duration_s: 3.5,
+            instructions: {zur_kamera: "PROJEKTIL: mit Brust zur Kamera drehen (Füße mit), beide Hände Richtung TV stoßen, zurück in Kampfhaltung",
+                           weg_von_kamera: "PROJEKTIL: mit Rücken zur Kamera drehen (Füße mit), beide Hände Richtung TV stoßen, zurück in Kampfhaltung"}}

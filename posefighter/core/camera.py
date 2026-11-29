@@ -3,6 +3,10 @@
 Ersetzt das eingebaute SignalHub-``Webcam``-Modul (kein Windows-Backend, keine Prüfung von
 ``read()``, kein ``release()``). Gespiegelt wird hier **nicht** – das Bild bleibt im Original,
 damit MediaPipes Links-rechts-Zuordnung anatomisch korrekt ist.
+
+Nach dem Öffnen prüft ein ~1-s-Selbsttest Helligkeit und Bildrate. Schlägt er fehl (schwarzes
+Bild oder ~1 FPS, z. B. weil ein anderes Programm die Kamera hält oder der Treiber MJPG nicht
+liefert), wird die Kamera freigegeben und der Reihe nach :data:`FALLBACKS` versucht.
 """
 
 from __future__ import annotations
@@ -10,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
 import cv2
@@ -21,6 +25,12 @@ from posefighter.core.timing import RollingStats
 log = logging.getLogger(__name__)
 
 BACKENDS: dict[str, int] = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
+# Ersatzvarianten nach der konfigurierten (msmf öffnet auf dem Laptop erst nach 30–35 s)
+FALLBACKS: tuple[dict[str, Any], ...] = (
+    {"backend": "dshow", "mjpg": False, "width": 640, "height": 480},
+    {"backend": "msmf", "mjpg": False, "width": 640, "height": 480},
+)
+MIN_BRIGHTNESS = 10.0  # mittlere Helligkeit 0–255; darunter gilt das Bild als schwarz
 
 
 class CameraError(RuntimeError):
@@ -45,6 +55,10 @@ class CameraConfig:
     frame_timeout_ms: int = 100
     lost_after_s: float = 1.0
     reconnect_s: float = 2.0
+    self_test_s: float = 1.5  # Selbsttest nach dem Öffnen (0 = aus)
+    # Fehlerbild „Kamera belegt“: ~1 FPS. Bei wenig Licht liefert die Kamera nur ~16 FPS
+    # (Auto-Belichtung) – das ist kein Fehler, deshalb eine niedrige Schwelle.
+    self_test_min_fps: float = 8.0
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> CameraConfig:
@@ -63,6 +77,10 @@ class CameraInfo:
     actual_size: tuple[int, int]
     actual_fps: float
     fourcc: str
+    variant: str = ""  # z. B. "dshow MJPG 640x480"
+    test_fps: float = float("nan")  # gemessen im Selbsttest
+    test_brightness: float = float("nan")
+    test_ok: bool = True  # False: auch die Ersatzvarianten lieferten kein brauchbares Bild
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -118,7 +136,70 @@ def open_capture(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo]:
         actual_fps=float(cap.get(cv2.CAP_PROP_FPS)),
         fourcc=_fourcc_str(cap.get(cv2.CAP_PROP_FOURCC)),
     )
+    info.variant = f"{cfg.backend} {'MJPG' if cfg.mjpg else info.fourcc} {cfg.width}x{cfg.height}"
     return cap, info
+
+
+def self_test(cap: cv2.VideoCapture, seconds: float) -> tuple[float, float]:
+    """``(FPS, mittlere Helligkeit)``, beides aus der zweiten Hälfte von ``seconds``: Die
+    Kamera läuft ~0,5 s an (gemessen 4 FPS) und regelt erst dann die Belichtung ein."""
+    t0 = time.perf_counter()
+    stamps: list[float] = []
+    means: list[float] = []
+    while time.perf_counter() - t0 < seconds:
+        ok, image = cap.read()
+        if ok and image is not None:
+            stamps.append(time.perf_counter() - t0)
+            means.append(float(image[::8, ::8].mean()))
+    if not stamps:
+        return 0.0, 0.0
+    late = [m for s, m in zip(stamps, means, strict=True) if s >= seconds / 2]
+    if not late:
+        return 0.0, 0.0
+    return len(late) / (seconds / 2), float(np.mean(late))
+
+
+def open_with_fallback(cfg: CameraConfig) -> tuple[cv2.VideoCapture, CameraInfo, CameraConfig]:
+    """Öffnet die konfigurierte Variante, bei fehlgeschlagenem Selbsttest die Ersatzvarianten.
+
+    Liefert keine Variante ein brauchbares Bild, bleibt die mit der höchsten Bildrate offen und
+    ``info.test_ok`` ist ``False`` (das HUD zeigt dann „Kamera belegt?“)."""
+    variants = [cfg] + [
+        replace(cfg, **fb) for fb in FALLBACKS if any(getattr(cfg, k) != v for k, v in fb.items())
+    ]
+    best: tuple[cv2.VideoCapture, CameraInfo, CameraConfig] | None = None
+    errors = []
+    for var in variants:
+        try:
+            cap, info = open_capture(var)
+        except CameraError as exc:
+            errors.append(str(exc))
+            continue
+        if cfg.self_test_s <= 0:
+            return cap, info, var
+        fps, bright = self_test(cap, cfg.self_test_s)
+        info.test_fps, info.test_brightness = round(fps, 1), round(bright, 1)
+        if bright > MIN_BRIGHTNESS and fps >= cfg.self_test_min_fps:
+            if best is not None:
+                best[0].release()  # gemerkte, fehlgeschlagene Variante freigeben
+            if var is not cfg:
+                log.warning("Kamera: Ersatzvariante %s gewählt", info.variant)
+            return cap, info, var
+        log.warning(
+            "Kamera-Selbsttest %s fehlgeschlagen: %.1f FPS, Helligkeit %.0f – nächste Variante",
+            info.variant, fps, bright,
+        )  # fmt: skip
+        if best is None or fps > best[1].test_fps:
+            if best is not None:
+                best[0].release()
+            best = (cap, info, var)
+        else:
+            cap.release()
+    if best is None:
+        raise CameraError("; ".join(errors) or "Kamera lässt sich nicht öffnen")
+    best[1].test_ok = False
+    log.error("Kamera liefert kein brauchbares Bild – belegt ein anderes Programm die Kamera?")
+    return best
 
 
 class Camera:
@@ -133,6 +214,7 @@ class Camera:
     def __init__(self, cfg: CameraConfig) -> None:
         self.cfg = cfg
         self.info: CameraInfo | None = None
+        self.active = cfg  # tatsächlich genutzte Variante (nach Selbsttest/Fallback)
         self.capture_interval_ms = RollingStats(120)
         self.captured = 0
         self.consumed = 0
@@ -151,16 +233,19 @@ class Camera:
     def open(self, raise_on_fail: bool = True) -> CameraInfo | None:
         """Öffnet die Kamera. Mit ``raise_on_fail=False`` versucht der Thread es weiter."""
         try:
-            self._cap, self.info = open_capture(self.cfg)
+            self._cap, self.info, self.active = open_with_fallback(self.cfg)
             log.info(
-                "Kamera %s (%s): angefragt %sx%s@%s, geliefert %sx%s@%.1f, FourCC %s",
-                self.cfg.device_index,
-                self.cfg.backend,
+                "Kamera %s (%s): angefragt %sx%s@%s, geliefert %sx%s@%.1f, FourCC %s, "
+                "Selbsttest %.1f FPS / Helligkeit %.0f",
+                self.active.device_index,
+                self.info.variant,
                 *self.info.requested_size,
-                self.cfg.fps,
+                self.active.fps,
                 *self.info.actual_size,
                 self.info.actual_fps,
                 self.info.fourcc,
+                self.info.test_fps,
+                self.info.test_brightness,
             )
         except CameraError:
             if raise_on_fail:
@@ -266,7 +351,9 @@ class Camera:
             return
         self._last_attempt = now
         try:
-            self._cap, self.info = open_capture(self.cfg)
+            self._cap, info = open_capture(self.active)  # bewährte Variante, ohne Selbsttest
+            info.variant = self.info.variant if self.info else info.variant
+            self.info = info
             self._last_frame_ns = time.perf_counter_ns()
             log.info("Kamera %s wieder verbunden", self.cfg.device_index)
         except CameraError:

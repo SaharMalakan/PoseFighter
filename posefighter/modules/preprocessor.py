@@ -9,7 +9,12 @@ from SignalHub import Module
 
 from posefighter.config import cfg_get
 from posefighter.core.calibration import CalibrationConfig, Calibrator
-from posefighter.core.normalization import FeatureConfig, FeatureExtractor, camera_facing
+from posefighter.core.normalization import (
+    FeatureConfig,
+    FeatureExtractor,
+    TurnConfig,
+    camera_facing,
+)
 
 
 class Preprocessor(Module):
@@ -33,7 +38,9 @@ class Preprocessor(Module):
         cfg = data["config"]
         fcfg = FeatureConfig.from_dict(cfg_get(cfg, "preprocessing", {}))
         fcfg.fixed_facing = camera_facing(cfg_get(cfg, "camera_side"))
-        self.extractor = FeatureExtractor(fcfg)
+        self.extractor = FeatureExtractor(
+            fcfg, TurnConfig.from_dict(cfg_get(cfg, "projectile", {}))
+        )
         self.calibrator = Calibrator(CalibrationConfig.from_dict(cfg_get(cfg, "calibration", {})))
         return {"features": None, "calibration": self.calibrator.status()}
 
