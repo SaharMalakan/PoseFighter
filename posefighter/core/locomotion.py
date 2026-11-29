@@ -246,7 +246,7 @@ class HeadLeanController:
 
 
 # ------------------------------------------------------------------------------------------
-# Geführter Live-Check (--app check): Anweisung + Zähler, nur Anzeige und Zählen
+# Geführter Check in der Live-Ansicht: Anweisung + Zähler, nur Anzeige und Zählen
 # ------------------------------------------------------------------------------------------
 
 
