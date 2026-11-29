@@ -4,12 +4,13 @@ Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen 
 Eine normale Webcam steht seitlich zur Person (Profil) und erkennt per MediaPipe 33 Körperpunkte. Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen. Das Laufen vor/zurück steuert regelbasiert ein Vor-/Zurücklehnen des Oberkörpers („Head Lean“).
 Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
-**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Training gebaut und mit synthetischen Daten geprüft, echte Aufnahmen stehen aus. Teil 3 (Live-Klassifikation, virtuelles Gamepad, Demo auf der KI-Con am 11.01.2027) folgen.
+**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Aktionsnetz mit echten Daten (P00, 2 Runden basis) trainiert; live zeigt es die erkannte Aktion groß im Bild (noch ohne Tasten). Teil 3 (Spielsteuerung, Demo auf der KI-Con am 11.01.2027) folgt.
 
 ## Kurzanleitung
 
 ```powershell
-# Live mit geführtem Check im Bild (Anweisung + Zähler); Kamera links von dir: left, rechts: right
+# Live mit geführtem Check im Bild (Anweisung + Zähler) und erkannter Aktion rechts (Netz aus models/action/);
+# Kamera links von dir: left, rechts: right
 uv run python main.py --camera_side left
 uv run python main.py --mode record --recorder.file record/lehnen.pickle   # mit Aufzeichnung
 uv run python main.py --mode replay --recorder.file record/lehnen.pickle   # Replay (Menü Canvas → Locomotion)
@@ -23,9 +24,10 @@ uv run python main.py --app collect --collect.participant P01 --collect.protocol
 uv run python -m posefighter.dataset_index --suspicious
 uv run python -m posefighter.review --list data/suspicious.csv
 
-# Training (Aktionsnetz → models/action/, Kennzahlen + Confusion Matrix → reports/action/)
+# Training (Aktionsnetz → models/action/; Kennzahlen, Confusion Matrix, Klassen-Atlas → reports/action/)
+# --compare: Fenster 0,5/0,8 s × Augmentation an/aus, je Session als Test; das beste lernt dann auf allen Daten
 uv run python -m posefighter.dataset_index
-uv run python -m posefighter.train --eval
+uv run python -m posefighter.train --compare --atlas
 
 # Training ohne echte Daten testen (synthetische Clips in data_synth/, Modell in models/action_synth/)
 uv run python scripts/make_synthetic_recording.py --dataset data_synth

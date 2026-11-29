@@ -309,6 +309,34 @@ def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
     _panel_text(g, lines, w / 2, h * 0.40, s)  # unter den roten Warnungen (ab 0,22 h)
 
 
+def draw_action(g, act: dict, size: tuple[int, int], names: dict[str, str]) -> None:
+    """Live-Test des Aktionsnetzes (ohne Tasten): erkannte Aktion groß rechts, darunter die
+    Wahrscheinlichkeit je Klasse als Balken. Rechts unter dem Projektil-Hinweis (y ≥ 240)."""
+    w, h = size
+    s = h / 720.0
+    action = act.get("action", "idle")
+    probs = act.get("probs") or {}
+    panel_w, row_h = 330 * s, 26 * s
+    x0, y0 = w - panel_w - 16 * s, 240 * s
+    y1 = y0 + 70 * s + row_h * len(probs)
+    g.rectangle((x0, y0), (x0 + panel_w, y1), BLACK, -1, alpha=0.55)
+    big = names.get(action, action.upper())
+    color = GREY if action == "idle" else GREEN
+    draw_text(g, big, (x0 + 12 * s, y0 + 50 * s), 1.5 * s, color, 3)
+    for i, (c, p) in enumerate(probs.items()):
+        y = y0 + 70 * s + row_h * i
+        bar_x = x0 + 120 * s
+        g.rectangle((bar_x, y + 4 * s), (bar_x + 190 * s, y + row_h - 4 * s), (60, 60, 60), -1)
+        top = c == act.get("label")
+        g.rectangle(
+            (bar_x, y + 4 * s),
+            (bar_x + 190 * s * float(p), y + row_h - 4 * s),
+            YELLOW if top else (180, 180, 180),
+            -1,
+        )
+        draw_text(g, f"{c} {p:.2f}", (x0 + 12 * s, y + row_h - 7 * s), 0.5 * s, WHITE, 1)
+
+
 # ------------------------------------------------------------------------------------------
 # Nebencanvas „Locomotion“: Verlauf der letzten Sekunden
 # ------------------------------------------------------------------------------------------

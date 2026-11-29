@@ -31,6 +31,7 @@ from posefighter.core.timing import FpsMeter, RollingStats, StageTimer
 from posefighter.modules.galy_ext import GALYX
 from posefighter.modules.overlay_widgets import (
     LocoGraph,
+    draw_action,
     draw_check,
     draw_collector,
     draw_head_reference,
@@ -68,6 +69,7 @@ class Overlay(Module):
                 "calibration",
                 "locomotion",
                 "collector",
+                "action",
             ],
             outputSchema={"type": "object", "properties": {"display": {}}},
             name="Overlay",
@@ -152,6 +154,11 @@ class Overlay(Module):
         if loco.get("check"):
             g.layer("collector")
             draw_check(g, loco["check"], size)
+
+        action = data.get("action")
+        if action and not collector:
+            g.layer("action")
+            draw_action(g, action, size, cfg_get(cfg, "display.labels", {}) or {})
 
         if loco and not collector:  # Verlaufsgraph kostet Zeichenzeit, bei der Aufnahme aus
             self.graph.add(loco)
@@ -243,6 +250,9 @@ class Overlay(Module):
         feats = data.get("features") or {}
         if "stage_ms" in feats:
             self.stages.add("preprocess", feats["stage_ms"])
+        act = data.get("action") or {}
+        if "stage_ms" in act and act.get("ts_ns") == ts:
+            self.stages.add("action", act["stage_ms"])
         col = data.get("collector") or {}
         if "stage_ms" in col:
             self.stages.add("collector", col["stage_ms"])
@@ -339,7 +349,8 @@ class Overlay(Module):
         w, h = size
         s = h / 720.0
         names = {"camera_wait": "Kamera", "inference": "Pose", "preprocess": "Prep",
-                 "locomotion": "Lauf", "collector": "Aufn.", "overlay": "Zeichnen"}  # fmt: skip
+                 "locomotion": "Lauf", "action": "Netz", "collector": "Aufn.",
+                 "overlay": "Zeichnen"}  # fmt: skip
         parts = [
             f"{label} {fmt(self.stages.stats(key).mean)}"
             for key, label in names.items()

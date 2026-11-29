@@ -76,3 +76,46 @@ def test_resolve_action_projectile_only_when_turned():
     assert resolve_action("idle", turned=True, push=True) == "special"  # Regel-Stoß
     assert resolve_action("idle", turned=True) == "idle"
     assert resolve_action("kick", turned=True) == "kick"
+
+
+def test_velocity_window_and_live_classifier_match_offline(tmp_path):
+    """Live (Frame für Frame, Puffer) = offline (ganzer Clip): Fenster mit Geschwindigkeit und
+    die Ausgabe des Netzes."""
+    import json
+
+    import torch
+
+    from posefighter.core.action import ActionClassifier, ActionNet
+
+    lm = np.stack([lm for _, lm in frames(SEGS, 30.0, noise=0.0)])
+    t = (np.arange(len(lm)) + 0.5) * 1000.0 / 30.0
+    feats = normalize_sequence(lm, t, [1280, 720], scale=0.28, standing_hip_y=0.56)
+    f = frame_features(feats)
+    nj = f.shape[1] - 5
+    w, m = make_window(t, f, t[40], n_vel=nj)
+    assert w.shape == (WINDOW_POINTS, f.shape[1] + nj) and m.all()
+    step = 500.0 / (WINDOW_POINTS - 1)
+    tq = t[40] + np.linspace(-500.0 - step, 0.0, WINDOW_POINTS + 1)
+    x3 = np.interp(tq, t, f[:, 3])
+    np.testing.assert_allclose(w[:, f.shape[1] + 3], np.diff(x3) / (step / 1000), atol=1e-3)
+
+    torch.manual_seed(0)
+    net = ActionNet(f.shape[1] + nj + 1, 3)
+    torch.save(net.state_dict(), tmp_path / "model.pt")
+    meta = {
+        "classes": ["idle", "punch", "kick"],
+        "mean": [0.0] * f.shape[1],
+        "std": [1.0] * f.shape[1],
+        "window": {"window_s": 0.5, "n_points": WINDOW_POINTS, "n_vel": nj},
+        "model": {"channels": 64, "kernel": 3, "dilations": [1, 2, 4]},
+    }
+    (tmp_path / "model.json").write_text(json.dumps(meta), encoding="utf-8")
+    clf = ActionClassifier(tmp_path)
+    keys = ("joints_norm", "root_vel", "root_height", "head_offset", "ankle_lift")
+    for i in range(len(t)):
+        live = clf.update(t[i], {k: feats[k][i] for k in keys})
+    wb, mb = make_window(t, f, t[-1:], n_vel=nj)
+    x = np.concatenate([wb, mb[..., None].astype(np.float32)], axis=-1).transpose(0, 2, 1)
+    with torch.no_grad():
+        p = torch.softmax(clf.net(torch.from_numpy(np.ascontiguousarray(x))), 1)[0].numpy()
+    np.testing.assert_allclose(list(live["probs"].values()), p, atol=1e-5)

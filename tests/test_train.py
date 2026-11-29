@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import torch
 from synthetic_clips import make_clip
 
 from posefighter.core.action import WINDOW_POINTS, feature_names
 from posefighter.core.annotations import Annotation
 from posefighter.core.segmentation import SegmentationConfig
-from posefighter.train import IGNORE, ActionNet, Sample, clip_labels, n_params, split
+from posefighter.train import (
+    IGNORE,
+    ActionNet,
+    Sample,
+    TrainConfig,
+    clip_labels,
+    folds,
+    n_params,
+    val_split,
+)
 
 CLASSES = ["idle", "lean", "jump", "crouch", "punch", "kick", "block"]
 
@@ -24,27 +34,74 @@ def _samples(persons: list[str], sessions: int = 2, clips: int = 5) -> list[Samp
     return out
 
 
-def test_split_separates_persons() -> None:
-    for persons in (["S01", "S02", "S03"], ["P01", "P02", "P03", "P04", "P05"]):
+def test_folds_by_person_or_session() -> None:
+    for persons in (["S01", "S02", "S03"], ["P01", "P02"]):
         samples = _samples(persons)
-        for test_person in [None, *persons]:  # Endmodell und jede Leave-one-person-out-Runde
-            train, val, test, _ = split(samples, test_person=test_person)
-            test_p = {s.participant for s in test}
-            assert len(test_p) == 1
-            assert not test_p & {s.participant for s in train + val}
-            ids = [s.clip_id for s in train + val + test]
-            assert len(ids) == len(set(ids)) == len(samples)  # jeder Clip genau einmal
-        train, val, _, _ = split(samples, test_person=persons[0])
-        if len(persons) >= 4:  # ≥ 3 Trainingspersonen: auch die Validierung ist eine Person
-            assert not {s.participant for s in val} & {s.participant for s in train}
+        fs = folds(samples)
+        assert [d for d, _, _ in fs] == [f"Testperson {p}" for p in persons]
+        for _, rest, test in fs:
+            assert len({s.participant for s in test}) == 1
+            assert not {s.participant for s in test} & {s.participant for s in rest}
+            assert len(rest) + len(test) == len(samples)
+    # eine Person, zwei Sessions: Cross-Session in beide Richtungen
+    fs = folds(_samples(["P00"], sessions=2))
+    assert [d for d, _, _ in fs] == ["Testsession P00_s0", "Testsession P00_s1"]
+    for _, rest, test in fs:
+        assert not {s.session_id for s in test} & {s.session_id for s in rest}
 
 
-def test_split_by_session_below_three_persons() -> None:
-    samples = _samples(["P01", "P02"], sessions=3)
-    train, val, test, desc = split(samples)
-    assert desc.startswith("Testsession")
-    assert len({s.session_id for s in test}) == 1
-    assert not {s.session_id for s in test} & {s.session_id for s in train + val}
+def test_val_split_disjoint() -> None:
+    samples = _samples(["P00"], sessions=2)
+    tr, va = val_split(samples, TrainConfig())
+    assert va and not {s.clip_id for s in tr} & {s.clip_id for s in va}
+    assert len(tr) + len(va) == len(samples)
+
+
+def test_peak_labels_are_short_and_centered_on_peak() -> None:
+    from posefighter.core.normalization import FeatureConfig
+    from posefighter.train import GREY_S, class_signal, clip_features
+
+    clip = make_clip("punch")
+    f = clip_features(clip.lm_img, clip.t_ms, clip.meta, FeatureConfig())
+    stats: dict = {}
+    y = clip_labels(clip, {}, SegmentationConfig(), CLASSES, f, stats=stats)
+    punch = CLASSES.index("punch")
+    core = np.flatnonzero(y == punch)
+    t = clip.t_ms
+    peak = int(np.nanargmax(class_signal("punch", f, feature_names())))
+    assert core[0] <= peak <= core[-1]
+    assert (t[core[-1]] - t[core[0]]) / 1000 == pytest.approx(0.40, abs=0.07)  # −0,3 … +0,1 s
+    grey = np.flatnonzero(y == IGNORE)
+    assert grey.size and (t[core[0]] - t[grey[0]]) / 1000 <= GREY_S + 0.04
+    assert (y[: grey[0]] == 0).all() and y[-1] == 0  # Rest idle
+    assert len(stats["durations"]["punch"]) == 1
+    # ohne Höhepunkt (Schwelle unerreichbar) → Clip ignoriert und gezählt
+    from posefighter import train
+
+    old = train.MIN_PEAK["punch"]
+    train.MIN_PEAK["punch"] = 99.0
+    try:
+        assert clip_labels(clip, {}, SegmentationConfig(), CLASSES, f, stats=stats) is None
+    finally:
+        train.MIN_PEAK["punch"] = old
+    assert stats["no_peak"] == 1
+
+
+def test_augmentation_keeps_shapes_and_changes_values() -> None:
+    from posefighter.core.normalization import FeatureConfig
+    from posefighter.train import clip_features, norm_stats, windows
+
+    clip = make_clip("punch")
+    f = clip_features(clip.lm_img, clip.t_ms, clip.meta, FeatureConfig())
+    y = clip_labels(clip, {}, SegmentationConfig(), CLASSES, f)
+    s = Sample("c", "P", "S", [(clip.t_ms, f), (clip.t_ms, f)], y)
+    mean, std = norm_stats([s])
+    cfg = TrainConfig()
+    x0, y0 = windows([s], mean, std, cfg)
+    x1, y1 = windows([s], mean, std, cfg, np.random.default_rng(1))
+    n_in = len(feature_names()) + (len(feature_names()) - 5) + 1  # + Geschwindigkeit + Maske
+    assert x0.shape == (len(y0), n_in, WINDOW_POINTS) and len(y1) == cfg.copies * len(y0)
+    assert np.abs(x1[: len(y0)] - x0).max() > 0.1
 
 
 def test_clip_labels_onset_offset_and_boundaries() -> None:
@@ -68,7 +125,7 @@ def test_clip_labels_onset_offset_and_boundaries() -> None:
 
 
 def test_model_is_small_and_causal() -> None:
-    n_in = len(feature_names()) + 1  # + Maske
+    n_in = 2 * len(feature_names()) - 5 + 1  # + Geschwindigkeit der Gelenke + Maske
     model = ActionNet(n_in, len(CLASSES))
     assert n_params(model) <= 50_000
     x = torch.randn(2, n_in, WINDOW_POINTS)
