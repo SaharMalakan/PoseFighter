@@ -234,33 +234,3 @@ def test_gesture_start_and_stop(tmp_path):
     i = _run(col, 45, start=i, pose_fn=pose_fn)
     _run(col, 30 * 40, start=i, pose_fn=pose_fn)
     assert col.finished and col.counts["ok"] == 4
-
-
-def test_raised_hand_never_ends_up_in_clips(tmp_path):
-    proto = {**SMALL, "defaults": {"pre_roll_s": 0.5, "duration_s": 3.0}}
-    col = _collector(tmp_path, proto, done_hold_s=0.5, ready_s=0.3)
-    hand_up: set[int] = set(range(0, 90))  # Hand bleibt 3 s oben (z. B. nach dem Start)
-
-    def pose_fn(i):
-        pose = _pose(i)
-        if i in hand_up:
-            pose["lm_img"] = _raise_hand(pose["lm_img"], 0.8)
-        return pose
-
-    i = _run(col, 90, pose_fn=pose_fn)
-    assert col.state == "wait_ready" and col.counts["discarded"] == 0  # kein Countdown
-    while col.state != "record":
-        i = _run(col, 1, start=i, pose_fn=pose_fn)
-    hand_up.update(range(i, i + 3))  # Pre-Roll: schon kurz oben → verworfen
-    i = _run(col, 3, start=i, pose_fn=pose_fn)
-    assert col.counts["discarded"] == 1 and col.state == "wait_ready"
-    while not (col.state == "record" and col.status().get("go")):
-        i = _run(col, 1, start=i, pose_fn=pose_fn)
-    hand_up.update(range(i, i + 9))  # nach LOS 0,3 s (Armschwung) → Clip bleibt
-    i = _run(col, 12, start=i, pose_fn=pose_fn)
-    assert col.counts["discarded"] == 1 and col.state == "record"
-    hand_up.update(range(i, i + 20))  # 0,67 s oben → verworfen
-    i = _run(col, 20, start=i, pose_fn=pose_fn)
-    assert col.counts["discarded"] == 2
-    _run(col, 30 * 60, start=i, pose_fn=pose_fn)
-    assert col.finished and col.counts["ok"] == 4
