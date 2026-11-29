@@ -1,10 +1,11 @@
 # Geführter Check der Laufsteuerung (läuft in der Live-Ansicht). Zählt nur, was der HeadLeanController
-# meldet: tap = Klick, hold = Halten (direction: 1 vor, -1 zurück), quiet = nichts darf auslösen.
+# meldet: lean = Lehnen (Klick oder Halten zählt), hold = so lange halten (direction: 1 vor,
+# -1 zurück), quiet = nichts darf auslösen.
 name: check
 steps:
   - {text: "Seitlich in Kampfhaltung ruhig stehen", kind: calibrate}
-  - {text: "3× kurz nach vorne lehnen", kind: tap, direction: 1, count: 3}
-  - {text: "3× kurz zurücklehnen", kind: tap, direction: -1, count: 3}
+  - {text: "3× nach vorne lehnen", kind: lean, direction: 1, count: 3}
+  - {text: "3× zurücklehnen", kind: lean, direction: -1, count: 3}
   - {text: "1× nach vorne lehnen und 2 s halten", kind: hold, direction: 1, count: 1, hold_s: 2.0}
   - {text: "1× zurücklehnen und 2 s halten", kind: hold, direction: -1, count: 1, hold_s: 2.0}
   - {text: "5 s ruhig stehen – nichts darf auslösen", kind: quiet, duration_s: 5.0}

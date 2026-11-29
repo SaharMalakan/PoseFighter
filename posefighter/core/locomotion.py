@@ -255,8 +255,8 @@ class CheckStep:
     """Ein Schritt aus ``protocols/check.yml``."""
 
     text: str
-    kind: str  # calibrate | tap | hold | quiet
-    direction: int = 0  # tap/hold: +1 vor, −1 zurück
+    kind: str  # calibrate | lean | hold | quiet
+    direction: int = 0  # lean/hold: +1 vor, −1 zurück
     count: int = 1
     hold_s: float = 2.0  # hold: so lange gelehnt halten
     duration_s: float = 5.0  # quiet: so lange ruhig stehen
@@ -265,8 +265,9 @@ class CheckStep:
 class LeanCheck:
     """Zählt die Ereignisse des :class:`HeadLeanController` gegen eine Schrittliste.
 
-    Passende Klicks/Halten zählen für den Schritt, alle anderen Klicks/Halte-Starts nach der
-    Kalibrierung als Fehlauslösung. :meth:`update` gibt ``True`` zurück, wenn ein Schritt
+    ``lean``: jedes Lehnen in die verlangte Richtung zählt, ob Klick oder Halten (im Spiel bewegt
+    beides die Figur); ``hold``: so lange gehalten. Alle anderen Klicks/Halte-Starts nach der
+    Kalibrierung zählen als Fehlauslösung. :meth:`update` gibt ``True`` zurück, wenn ein Schritt
     erreicht ist (für den Piepton)."""
 
     def __init__(self, steps: list[CheckStep]) -> None:
@@ -274,7 +275,6 @@ class LeanCheck:
         self.index = 0
         self.done = 0
         self.false = 0
-        self.too_long = 0  # Klick-Schritt: in die richtige Richtung, aber gehalten
         self.results: list[dict[str, Any]] = []
         self._t_step: float | None = None
         self._holding = False
@@ -307,17 +307,12 @@ class LeanCheck:
         event = loco.get("event")
         if step.kind == "calibrate":
             return self._advance(t_s) if loco.get("state") != CALIBRATING else False
-        if event == "tap":
-            if step.kind == "tap" and int(loco.get("move_tap", 0)) == step.direction:
-                self.done += 1
-            else:
-                self.false += 1
-        elif event == "hold_start":
-            direction = int(loco.get("direction", 0))
-            if step.kind == "hold" and direction == step.direction:
+        if event in ("tap", "hold_start"):
+            direction = int(loco.get("move_tap" if event == "tap" else "direction", 0))
+            if step.kind == "lean" and direction == step.direction:
+                self.done += 1  # Klick oder Beginn des Haltens: einmal gelehnt
+            elif step.kind == "hold" and event == "hold_start" and direction == step.direction:
                 self._holding = True
-            elif step.kind == "tap" and direction == step.direction:
-                self.too_long += 1  # richtige Richtung, nur zu lange: Hinweis, kein Fehler
             else:
                 self.false += 1
         elif event == "hold_end":
@@ -331,18 +326,18 @@ class LeanCheck:
             self.done += 1
         if step.kind == "quiet" and t_s - self._t_step >= step.duration_s:
             return self._advance(t_s)
-        if step.kind in ("tap", "hold") and self.done >= step.count:
+        if step.kind in ("lean", "hold") and self.done >= step.count:
             return self._advance(t_s)
         return False
 
     def _advance(self, t_s: float) -> bool:
         step = self.steps[self.index]
-        target = step.count if step.kind in ("tap", "hold") else 1
-        done = self.done if step.kind in ("tap", "hold") else 1
+        target = step.count if step.kind in ("lean", "hold") else 1
+        done = self.done if step.kind in ("lean", "hold") else 1
         self.results.append({"text": step.text, "kind": step.kind, "done": done,
                              "target": target, "false": self.false})  # fmt: skip
         self.index += 1
-        self.done = self.false = self.too_long = 0
+        self.done = self.false = 0
         self._t_step = t_s
         self._holding = False
         return True
@@ -352,18 +347,16 @@ class LeanCheck:
         out: dict[str, Any] = {"step": self.index + 1, "steps": len(self.steps)}
         step = self.step
         if step is None:
-            lean = [r for r in self.results if r["kind"] in ("tap", "hold")]
+            lean = [r for r in self.results if r["kind"] in ("lean", "hold")]
             ok = sum(r["done"] for r in lean)
             target = sum(r["target"] for r in lean)
             false = sum(r["false"] for r in self.results)
             out["summary"] = [f"Erkannt {ok}/{target}", f"Fehlauslösungen {false}"]
             return out
         out["text"] = step.text
-        if step.kind in ("tap", "hold"):
+        if step.kind in ("lean", "hold"):
             out["counter"] = f"{self.done}/{step.count}"
         elif step.kind == "quiet" and t_s is not None and self._t_step is not None:
             out["counter"] = f"noch {max(0.0, step.duration_s - (t_s - self._t_step)):.0f} s"
         out["false"] = self.false
-        if self.too_long:
-            out["hint"] = "Zu lange gelehnt (= Halten) – kurz lehnen und sofort zurück"
         return out

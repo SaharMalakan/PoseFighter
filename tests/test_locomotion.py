@@ -267,7 +267,7 @@ def test_lean_check_counts_steps_and_false_triggers():
     from posefighter.core.locomotion import LeanCheck
 
     chk = LeanCheck.load("protocols/check.yml")
-    assert [s.kind for s in chk.steps] == ["calibrate", "tap", "tap", "hold", "hold", "quiet"]
+    assert [s.kind for s in chk.steps] == ["calibrate", "lean", "lean", "hold", "hold", "quiet"]
     assert not chk.update(0.0, {"state": "calibrating"})
     tap_f, tap_b = {"event": "tap", "move_tap": 1}, {"event": "tap", "move_tap": -1}
     beeps = _check_run(chk, [(0.1, {})])  # kalibriert → Schritt 2
@@ -290,13 +290,14 @@ def test_lean_check_counts_steps_and_false_triggers():
     assert chk.status()["summary"] == ["Erkannt 8/8", "Fehlauslösungen 2"]
 
 
-def test_lean_check_long_lean_in_tap_step_is_hint_not_false():
+def test_lean_check_counts_held_lean_in_lean_step():
     from posefighter.core.locomotion import LeanCheck
 
     chk = LeanCheck.load("protocols/check.yml")
-    chk.update(0.0, {"state": "neutral"})  # kalibriert → „3× kurz nach vorne“
-    chk.update(1.0, {"state": "hold", "event": "hold_start", "direction": 1})
+    chk.update(0.0, {"state": "neutral"})  # kalibriert → „3× nach vorne lehnen“
+    chk.update(1.0, {"state": "hold", "event": "hold_start", "direction": 1})  # länger gelehnt
+    chk.update(2.0, {"state": "neutral", "event": "tap", "move_tap": 1})  # kurz gelehnt
     st = chk.status()
-    assert st["false"] == 0 and "Zu lange" in st["hint"] and st["counter"] == "0/3"
-    chk.update(2.0, {"state": "hold", "event": "hold_start", "direction": -1})
+    assert st["false"] == 0 and st["counter"] == "2/3"
+    chk.update(3.0, {"state": "hold", "event": "hold_start", "direction": -1})
     assert chk.status()["false"] == 1  # falsche Richtung bleibt eine Fehlauslösung
