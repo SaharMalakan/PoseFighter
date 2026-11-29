@@ -279,3 +279,5 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 ## 2026-11-29 – Kamera ohne MJPG
 
 Mit `camera.mjpg: true` (DSHOW) lieferte die integrierte Kamera YUY2 mit ~1 FPS und schwarzem Bild („KEINE PERSON“). `--camera.mjpg false` und `--camera.backend msmf` liefern beide ein Bild mit ~30 FPS. Standard jetzt `mjpg: false` (DSHOW bleibt, 1280×720 YUY2 @ 30 FPS gemessen). Unabhängig von `camera_side`.
+
+**Nachtrag:** Auch ohne MJPG fiel DSHOW später wieder auf ~1 FPS/schwarz zurück, MSMF lief. Standard jetzt `camera.backend: msmf` (Befehle brauchen nur noch `--camera_side left|right`).
