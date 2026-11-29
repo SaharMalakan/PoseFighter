@@ -1,8 +1,10 @@
-"""SignalHub-Modul ``locomotionModule``: dünne Hülle um :class:`HeadLeanController` und (live,
-falls trainiert) das Aktionsnetz :class:`~posefighter.core.action.ActionClassifier`."""
+"""SignalHub-Modul ``locomotionModule``: dünne Hülle um :class:`HeadLeanController`, (live/play,
+falls trainiert) das Aktionsnetz :class:`~posefighter.core.action.ActionClassifier` und (nur
+``--app play``) die Spielsteuerung :class:`~posefighter.core.action.GameController`."""
 
 from __future__ import annotations
 
+import atexit
 import logging
 import time
 
@@ -41,7 +43,11 @@ class LocomotionModule(Module):
         self.check: LeanCheck | None = None  # geführter Check in der Live-Ansicht
         self._check_done_t: float | None = None
         self.beeper = Beeper(False)
-        self.classifier = None  # Aktionsnetz (nur live, wenn models/action existiert)
+        self.classifier = None  # Aktionsnetz (live/play, wenn models/action existiert)
+        self.game = None  # Spielsteuerung (nur --app play)
+        self.hotkeys = None
+        self._window_title = ""
+        self._fg_title: str | None = None
 
     def start(self, data: dict) -> dict:
         self.ctrl = HeadLeanController(
@@ -55,12 +61,61 @@ class LocomotionModule(Module):
             "new": False,
         }
         cfg = data["config"]
-        if cfg_get(cfg, "app", "live") == "live":
+        app = cfg_get(cfg, "app", "live")
+        if app == "live":
             self.check = LeanCheck.load(cfg_get(cfg, "check.protocol", "protocols/check.yml"))
             self.beeper = Beeper(bool(cfg_get(cfg, "collect.beep", True)))
             self._prev["check"] = self.check.status()
+        if app in ("live", "play"):
             self._load_classifier(cfg)
+        if app == "play":
+            self._start_game(cfg)
         return {"locomotion": self._prev, "action": None}
+
+    def _start_game(self, cfg: dict) -> None:
+        """``--app play``: Tasten per SendInput, F8/F9 global, Fokus-Prüfung (Teil C)."""
+        from posefighter.core.action import GameController, Hotkeys, KeyboardSender, KeyOutput
+
+        keys = cfg_get(cfg, "keys", {}) or {}
+        output = KeyOutput(KeyboardSender(), float(keys.get("watchdog_s", 0.4)))
+        self.game = GameController(keys, cfg_get(cfg, "actions", {}), output)
+        self._window_title = str(keys.get("window_title", "")).lower()
+        output.start()
+        self.hotkeys = Hotkeys()
+        atexit.register(self._close_game)  # auch bei Absturz: alle Tasten los
+        log.info("Spielsteuerung: Tasten %s, Seite %s, Fenster '%s' (F8 Seite, F9 Pause)",
+                 self.game.keys, self.game.side, self._window_title)  # fmt: skip
+
+    def _close_game(self) -> None:
+        if self.game is not None:
+            self.game.output.close()
+        if self.hotkeys is not None:
+            self.hotkeys.stop()
+
+    def _game_step(self, t_s: float, feats: dict, act: dict | None, loc: dict, ok: bool) -> dict:
+        from posefighter.core.action import foreground_title
+
+        for key in self.hotkeys.poll():
+            if key == "f8":
+                self.game.toggle_side()
+                log.info("F8: Spielerseite %s", self.game.side)
+            elif key == "f9":
+                self.game.toggle_pause()
+                log.info("F9: %s", "Pause" if self.game.paused else "weiter")
+        title = foreground_title()
+        if title != self._fg_title:
+            self._fg_title = title
+            log.info("Vordergrund: '%s'", title)
+        focused = bool(self._window_title) and self._window_title in title.lower()
+        try:
+            status = self.game.update(
+                t_s, act, int(loc.get("move_hold", 0)), ok, focused, int(feats["ts_ns"])
+            )
+        except Exception:
+            self.game.release()
+            raise
+        status["foreground"] = title
+        return status
 
     def _load_classifier(self, cfg: dict) -> None:
         model_dir = resolve_path(cfg_get(cfg, "action.model", "models/action"))
@@ -122,10 +177,13 @@ class LocomotionModule(Module):
             # Zusammenfassung 8 s zeigen, danach normale Live-Ansicht
             if self._check_done_t is None or t_s - self._check_done_t < 8.0:
                 loc["check"] = self.check.status(t_s)
-        self._prev = loc
         out = {"locomotion": loc}
         if self.classifier is not None:
             out["action"] = self._classify(t_s, feats, cal, calibrated)
+        if self.game is not None:
+            ok = data.get("pose_status") == "ok" and bool(feats.get("valid")) and calibrated
+            loc["game"] = self._game_step(t_s, feats, out.get("action"), loc, ok)
+        self._prev = loc
         return out
 
     def _classify(self, t_s: float, feats: dict, cal: dict, calibrated: bool) -> dict | None:
@@ -146,4 +204,5 @@ class LocomotionModule(Module):
         return res
 
     def stop(self, data: dict) -> dict:
+        self._close_game()
         return {}

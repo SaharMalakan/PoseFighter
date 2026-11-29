@@ -34,6 +34,7 @@ from posefighter.modules.overlay_widgets import (
     draw_action,
     draw_check,
     draw_collector,
+    draw_game,
     draw_head_reference,
     draw_lean_arrows,
     draw_lean_bar,
@@ -159,6 +160,9 @@ class Overlay(Module):
         if action and not collector:
             g.layer("action")
             draw_action(g, action, size, cfg_get(cfg, "display.labels", {}) or {})
+        if loco.get("game"):
+            g.layer("action")
+            draw_game(g, loco["game"], size)
 
         if loco and not collector:  # Verlaufsgraph kostet Zeichenzeit, bei der Aufnahme aus
             self.graph.add(loco)
@@ -308,6 +312,11 @@ class Overlay(Module):
             self._warning(g, "KAMERA GETRENNT", size, row)
             row += 1
         dark = perf.get("brightness") is not None and perf["brightness"] < 10
+        game = loco.get("game") or {}
+        if game and not game.get("focused") and not game.get("paused"):
+            self._warning(g, "SPIEL NICHT IM VORDERGRUND", size, row)
+            self._warning(g, "Spiel anklicken", size, row + 1)
+            row += 2
         if info and (info.get("test_ok") is False or dark):
             # kurze Zeilen: bei 640 px Breite passt der große Warntext sonst nicht
             self._warning(g, "KAMERA BELEGT?", size, row)
