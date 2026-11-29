@@ -81,7 +81,9 @@ locomotion:                   # Laufen vor/zurück per Vor-/Zurücklehnen (Kopf 
   hold_after_s: 0.30          # länger gelehnt = HALTEN (durchgehend laufen)
   tap_press_ms: 80            # Länge des "Klicks" bei kurzem Lehnen
   min_tap_gap_s: 0.10         # Entprellung zwischen zwei Klicks
-  early_press: false          # true = schon beim Lehnen drücken (weniger Latenz)
+  early_press: true           # Taste AN, solange gelehnt (über enter bis unter exit): Figur läuft
+                              # genau so lange wie gelehnt; false = Klick erst nach dem Lehnen
+  release_delay_s: 0.08       # early_press: nach dem Zurückkommen noch so lange drücken (Zucken)
   baseline_ema_alpha: 0.01    # Ausgangsposition langsam nachführen, nur im Zustand NEUTRAL
   one_euro: {min_cutoff: 1.0, beta: 0.3, d_cutoff: 1.0}
   gate:                       # Lehnen ignorieren, solange andere Bewegungen laufen
@@ -143,8 +145,15 @@ collect:
   gesture_hold_s: 1.0
   gesture_margin: 0.4         # Handgelenk so viele Rumpflängen über der Nase (Block bleibt darunter)
 
+action:                       # Aktionsnetz live (Teil 2/3): erkannte Aktion groß im Bild, ohne Tasten
+  model: models/action        # model.json + model.pt aus posefighter.train; fehlt es → ohne Erkennung
+  show: true
+
+train:
+  min_fps: 15                # Clips mit geringerer Bildrate (alte Test-Sessions 6–10 FPS) auslassen
+
 segmentation:
-  relevant_joints:            # Indizes, "root" (Hüftmitte) oder "head" (Kopfversatz)
+  relevant_joints:           # Indizes, "root" (Hüftmitte) oder "head" (Kopfversatz)
     punch: [13, 14, 15, 16]
     block: [13, 14, 15, 16]
     special: [15, 16]

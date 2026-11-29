@@ -1,7 +1,9 @@
-"""SignalHub-Modul ``locomotionModule``: dünne Hülle um :class:`HeadLeanController`."""
+"""SignalHub-Modul ``locomotionModule``: dünne Hülle um :class:`HeadLeanController` und (live,
+falls trainiert) das Aktionsnetz :class:`~posefighter.core.action.ActionClassifier`."""
 
 from __future__ import annotations
 
+import logging
 import time
 
 from SignalHub import Module
@@ -14,6 +16,9 @@ from posefighter.core.locomotion import (
     LeanCheck,
     LocomotionConfig,
 )
+from posefighter.paths import resolve_path
+
+log = logging.getLogger(__name__)
 
 
 class LocomotionModule(Module):
@@ -23,7 +28,10 @@ class LocomotionModule(Module):
     def __init__(self) -> None:
         super().__init__(
             inputSignals=["config", "features", "pose_status", "calibration"],
-            outputSchema={"type": "object", "properties": {"locomotion": {"type": "object"}}},
+            outputSchema={
+                "type": "object",
+                "properties": {"locomotion": {"type": "object"}, "action": {}},
+            },
             name="Locomotion Module",
         )
         self.ctrl: HeadLeanController | None = None
@@ -33,6 +41,7 @@ class LocomotionModule(Module):
         self.check: LeanCheck | None = None  # geführter Check in der Live-Ansicht
         self._check_done_t: float | None = None
         self.beeper = Beeper(False)
+        self.classifier = None  # Aktionsnetz (nur live, wenn models/action existiert)
 
     def start(self, data: dict) -> dict:
         self.ctrl = HeadLeanController(
@@ -50,7 +59,20 @@ class LocomotionModule(Module):
             self.check = LeanCheck.load(cfg_get(cfg, "check.protocol", "protocols/check.yml"))
             self.beeper = Beeper(bool(cfg_get(cfg, "collect.beep", True)))
             self._prev["check"] = self.check.status()
-        return {"locomotion": self._prev}
+            self._load_classifier(cfg)
+        return {"locomotion": self._prev, "action": None}
+
+    def _load_classifier(self, cfg: dict) -> None:
+        model_dir = resolve_path(cfg_get(cfg, "action.model", "models/action"))
+        if not bool(cfg_get(cfg, "action.show", True)) or not (model_dir / "model.json").exists():
+            return
+        import torch
+
+        from posefighter.core.action import ActionClassifier
+
+        torch.set_num_threads(1)  # neben MediaPipe: ein Kern reicht für ~45 k Parameter
+        self.classifier = ActionClassifier(model_dir)
+        log.info("Aktionsnetz geladen: %s (%s)", model_dir, ", ".join(self.classifier.classes))
 
     def step(self, data: dict) -> dict:
         feats = data.get("features")
@@ -101,7 +123,27 @@ class LocomotionModule(Module):
             if self._check_done_t is None or t_s - self._check_done_t < 8.0:
                 loc["check"] = self.check.status(t_s)
         self._prev = loc
-        return {"locomotion": loc}
+        out = {"locomotion": loc}
+        if self.classifier is not None:
+            out["action"] = self._classify(t_s, feats, cal, calibrated)
+        return out
+
+    def _classify(self, t_s: float, feats: dict, cal: dict, calibrated: bool) -> dict | None:
+        """Aktionsnetz + Regel „gedreht“ (``resolve_action``); erst nach der Kalibrierung
+        (Kopf-Baseline wie im Training)."""
+        from posefighter.core.action import resolve_action
+
+        if not calibrated:
+            self.classifier.reset()
+            return None
+        t0 = time.perf_counter_ns()
+        res = self.classifier.update(t_s * 1000.0, feats, cal["result"].get("head_baseline", 0.0))
+        res["action"] = resolve_action(
+            res["label"], bool(feats.get("turned")), bool(feats.get("push"))
+        )
+        res["stage_ms"] = (time.perf_counter_ns() - t0) / 1e6
+        res["ts_ns"] = int(feats["ts_ns"])
+        return res
 
     def stop(self, data: dict) -> dict:
         return {}

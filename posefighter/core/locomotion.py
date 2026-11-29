@@ -13,6 +13,10 @@ Zustandsautomat mit Hysterese pro Richtung::
                                   +--nach hold_after_s noch gelehnt--> HOLD(dir)
     HOLD --|d| < exit--> NEUTRAL (kein zusätzlicher Klick)
 
+Mit ``early_press`` (Standard in config.yml) ist ``move_hold`` gedrückt, solange gelehnt ist
+(über enter bis unter exit, plus ``release_delay_s``): kurzes Lehnen = kurzer Schritt.
+Während einer Sperre (Tritt, Sprung, Ducken, Projektil-Drehung) bleibt die Ausgabe eingefroren.
+
 ``d`` = Kopfversatz minus persönliche Baseline (in Rumpflängen), One-Euro-geglättet.
 Alle Zeiten kommen aus den Capture-Zeitstempeln → im Replay identisch zum Live-Lauf.
 """
@@ -40,6 +44,7 @@ class LocomotionConfig:
     tap_press_ms: float = 80.0
     min_tap_gap_s: float = 0.10
     early_press: bool = False
+    release_delay_s: float = 0.08  # early_press: so lange nach dem Zurückkommen noch drücken
     baseline_ema_alpha: float = 0.01
     one_euro: dict[str, float] = field(
         default_factory=lambda: {"min_cutoff": 1.0, "beta": 0.3, "d_cutoff": 1.0}
@@ -75,7 +80,8 @@ class LocomotionOutput:
     raw_offset: float = float("nan")  # ungeglättetes d
     lean_duration_s: float = 0.0
     direction: int = 0  # Richtung des laufenden Lehnens (PENDING/HOLD)
-    event: str | None = None  # tap | hold_start | hold_end | cancel – für HUD/Statistik
+    event: str | None = None  # tap | hold_start | hold_end – für HUD/Statistik/Check
+    event_dir: int = 0  # Richtung des Lehnens, zu dem ``event`` gehört (auch mit early_press)
     gate_active: bool = False
     baseline: float = 0.0
 
@@ -133,6 +139,9 @@ class HeadLeanController:
         self._last_tap_t = -1e9
         self._press_until = -1.0
         self._press_dir = 0
+        self._was_gated = False
+        self._frozen_hold = 0
+        self._last_hold = 0
         self._filter.reset()
 
     # ------------------------------------------------------------------ Hauptschleife
@@ -174,46 +183,52 @@ class HeadLeanController:
         tap = 0
         event = None
         enter, exit_ = cfg.enter_threshold, cfg.exit_threshold
+        dir_before = self.direction
 
-        if self.state == NEUTRAL:
-            if abs(d) > enter and not gated:
-                self._start_pending(_sign(d), t_s)
-            elif abs(d) < exit_ and not gated:
-                # Haltungsdrift ausgleichen – nur in der Ausgangsposition, damit ein
-                # gehaltenes Lehnen nicht „wegkalibriert“ wird.
-                self._baseline.update(float(head_offset), t_s)
-        elif self.state == PENDING:
-            if gated:
-                event = "cancel"  # Tritt/Sprung/Ducken: war keine Laufbewegung
-                self.state, self.direction = NEUTRAL, 0
-                self._press_until = -1.0
-            elif abs(d) > enter and _sign(d) == -self.direction:
-                tap, event = self._finish_tap(t_s)  # direkt über die Mitte: altes Lehnen = Klick
-                self._start_pending(_sign(d), t_s)
-            elif abs(d) < exit_:
-                tap, event = self._finish_tap(t_s)
-                self.state, self.direction = NEUTRAL, 0
-            elif t_s - self._t0 >= cfg.hold_after_s:
-                self.state = HOLD
-                event = "hold_start"
-        elif self.state == HOLD:
-            if abs(d) > enter and _sign(d) == -self.direction:
-                event = "hold_end"
-                if gated:
-                    self.state, self.direction = NEUTRAL, 0
-                else:
+        if gated:
+            # Tritt/Sprung/Ducken/Projektil: Laufzustand EINFRIEREN (kein abruptes Loslassen,
+            # kein neues Lehnen); danach wird normal weiter gewertet.
+            if not self._was_gated:
+                self._frozen_hold = self._last_hold
+            hold = self._frozen_hold
+        else:
+            if self.state == NEUTRAL:
+                if abs(d) > enter:
                     self._start_pending(_sign(d), t_s)
-            elif abs(d) < exit_:
-                event = "hold_end"
-                self.state, self.direction = NEUTRAL, 0
+                elif abs(d) < exit_:
+                    # Haltungsdrift ausgleichen – nur in der Ausgangsposition, damit ein
+                    # gehaltenes Lehnen nicht „wegkalibriert“ wird.
+                    self._baseline.update(float(head_offset), t_s)
+            elif self.state == PENDING:
+                if abs(d) > enter and _sign(d) == -self.direction:
+                    tap, event = self._finish_tap(t_s)  # direkt über die Mitte: alter Klick
+                    self._start_pending(_sign(d), t_s)
+                elif abs(d) < exit_:
+                    tap, event = self._finish_tap(t_s)
+                    self.state, self.direction = NEUTRAL, 0
+                elif t_s - self._t0 >= cfg.hold_after_s:
+                    self.state = HOLD
+                    event = "hold_start"
+            elif self.state == HOLD:
+                if abs(d) > enter and _sign(d) == -self.direction:
+                    event = "hold_end"
+                    self._start_pending(_sign(d), t_s)
+                elif abs(d) < exit_:
+                    event = "hold_end"
+                    self.state, self.direction = NEUTRAL, 0
 
-        hold = self.direction if self.state == HOLD else 0
-        if cfg.early_press:
-            if self.state == PENDING:
-                hold = self.direction  # sofort drücken
-            elif t_s < self._press_until:
-                hold = self._press_dir  # frühestens nach tap_press_ms loslassen
-            tap = 0  # der Druck selbst ist der Klick
+            hold = self.direction if self.state == HOLD else 0
+            if cfg.early_press:
+                # Taste AN, solange gelehnt (über enter bis unter exit), danach noch
+                # release_delay_s (gegen Zucken), mindestens aber tap_press_ms
+                if self.state in (PENDING, HOLD):
+                    hold = self.direction
+                    self._press_until = max(self._press_until, t_s + cfg.release_delay_s)
+                elif t_s < self._press_until:
+                    hold = self._press_dir
+                tap = 0  # der Druck selbst ist der Klick
+        self._was_gated = gated
+        self._last_hold = hold
         duration = t_s - self._t0 if self.state in (PENDING, HOLD) else 0.0
         state = self.state if not (gated and self.state == NEUTRAL) else GATED
         return LocomotionOutput(
@@ -225,6 +240,7 @@ class HeadLeanController:
             lean_duration_s=duration,
             direction=self.direction,
             event=event,
+            event_dir=dir_before if event else 0,
             gate_active=gated,
             baseline=self.baseline,
         )
@@ -308,7 +324,7 @@ class LeanCheck:
         if step.kind == "calibrate":
             return self._advance(t_s) if loco.get("state") != CALIBRATING else False
         if event in ("tap", "hold_start"):
-            direction = int(loco.get("move_tap" if event == "tap" else "direction", 0))
+            direction = int(loco.get("event_dir", 0))
             if step.kind == "lean" and direction == step.direction:
                 self.done += 1  # Klick oder Beginn des Haltens: einmal gelehnt
             elif step.kind == "hold" and event == "hold_start" and direction == step.direction:

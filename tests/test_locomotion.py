@@ -113,12 +113,41 @@ def test_gating_blocks_new_lean_but_hold_ends_normally():
     assert taps(run(make(gate_release_s=0.0), seq, root_vel_y=2.0)) == []  # Sprung
     outs = run(make(gate_release_s=0.0), seq, ankle_lift=0.6)
     assert any(o.state == GATED for o in outs)
-    # laufendes Halten endet normal durch Rückkehr, auch wenn danach gesperrt ist
+    # laufendes Halten bleibt während der Sperre eingefroren, danach normal gewertet
     ctrl = make(gate_release_s=0.0)
     run(ctrl, profile((0, 0.3), (0.5, 0.6)))
     assert ctrl.state == HOLD
     outs = run(ctrl, profile((0.5, 0.2), (0.0, 0.2)), t0=1.0, ankle_lift=0.6)
-    assert outs[-1].move_hold == 0 and outs[-1].state in (NEUTRAL, GATED)
+    assert all(o.move_hold == 1 for o in outs)  # Tritt beim Laufen: läuft weiter
+    outs = run(ctrl, profile((0.0, 0.2)), t0=2.0)
+    assert outs[-1].move_hold == 0 and outs[-1].state == NEUTRAL
+
+
+def test_early_press_runs_exactly_while_leaning_with_release_delay():
+    ctrl = make(early_press=True, tap_press_ms=0, release_delay_s=0.08, hold_after_s=0.3)
+    outs = run(ctrl, profile((0, 0.3), (0.5, 1.0), (0, 0.5)))
+    holds = np.array([o.move_hold for o in outs])
+    pressed = np.flatnonzero(holds == 1)
+    assert pressed[0] == round(0.3 * FPS)  # sofort beim Lehnen
+    assert (pressed[-1] + 1) / FPS == pytest.approx(1.3 + 0.08, abs=1.5 / FPS)  # + Puffer
+    assert (np.diff(pressed) == 1).all() and taps(outs) == []  # durchgehend, ohne Klick
+    events = [(o.event, o.event_dir) for o in outs if o.event]
+    assert events == [("hold_start", 1), ("hold_end", 1)]
+    # kurzes Lehnen = kurzer Schritt (Event mit Richtung für den Check)
+    outs = run(make(early_press=True, tap_press_ms=0), profile((0, 0.3), (-0.5, 0.15), (0, 0.3)))
+    assert 0 < sum(o.move_hold == -1 for o in outs) / FPS < 0.35
+    assert [(o.event, o.event_dir) for o in outs if o.event] == [("tap", -1)]
+
+
+def test_early_press_freezes_during_gate():
+    ctrl = make(early_press=True, gate_release_s=0.0)
+    outs = run(ctrl, profile((0, 0.3), (0.5, 0.5)))
+    assert outs[-1].move_hold == 1
+    outs = run(ctrl, profile((0.0, 0.3)), t0=1.0, root_vel_y=2.0)  # Sprung beim Laufen
+    assert all(o.move_hold == 1 for o in outs)
+    outs = run(make(early_press=True, gate_release_s=0.0), profile((0, 0.3), (0.5, 0.3)),
+               ankle_lift=0.9)  # fmt: skip
+    assert all(o.move_hold == 0 for o in outs)  # Lehnen während des Tritts startet nichts
 
 
 def test_external_gate():
@@ -269,7 +298,7 @@ def test_lean_check_counts_steps_and_false_triggers():
     chk = LeanCheck.load("protocols/check.yml")
     assert [s.kind for s in chk.steps] == ["calibrate", "lean", "lean", "hold", "hold", "quiet"]
     assert not chk.update(0.0, {"state": "calibrating"})
-    tap_f, tap_b = {"event": "tap", "move_tap": 1}, {"event": "tap", "move_tap": -1}
+    tap_f, tap_b = {"event": "tap", "event_dir": 1}, {"event": "tap", "event_dir": -1}
     beeps = _check_run(chk, [(0.1, {})])  # kalibriert → Schritt 2
     assert beeps == [0.1] and chk.status()["counter"] == "0/3"
     _check_run(chk, [(1.0, tap_f), (2.0, tap_b), (3.0, tap_f)])  # zurück = Fehlauslösung
@@ -277,12 +306,12 @@ def test_lean_check_counts_steps_and_false_triggers():
     assert _check_run(chk, [(4.0, tap_f)]) == [4.0]  # 3/3 → Piep, nächster Schritt
     _check_run(chk, [(5.0 + i, tap_b) for i in range(3)])
     # Halten vor: zu früh losgelassen zählt nicht, 2 s gehalten zählt
-    hold = {"event": "hold_start", "direction": 1, "state": "hold"}
+    hold = {"event": "hold_start", "event_dir": 1, "state": "hold"}
     _check_run(chk, [(10.0, hold), (11.0, {"state": "hold", "lean_duration_s": 1.0}),
                      (11.1, {"event": "hold_end"})])  # fmt: skip
     assert chk.status()["counter"] == "0/1"
     assert _check_run(chk, [(12.0, hold), (14.0, {"state": "hold", "lean_duration_s": 2.0})])
-    _check_run(chk, [(15.0, {**hold, "direction": -1}), (17.0, {"lean_duration_s": 2.1})])
+    _check_run(chk, [(15.0, {**hold, "event_dir": -1}), (17.0, {"lean_duration_s": 2.1})])
     assert chk.step.kind == "quiet"
     _check_run(chk, [(18.0, tap_f), (21.9, {})])  # Klick im Ruhe-Schritt = Fehlauslösung
     assert not chk.finished
@@ -295,9 +324,9 @@ def test_lean_check_counts_held_lean_in_lean_step():
 
     chk = LeanCheck.load("protocols/check.yml")
     chk.update(0.0, {"state": "neutral"})  # kalibriert → „3× nach vorne lehnen“
-    chk.update(1.0, {"state": "hold", "event": "hold_start", "direction": 1})  # länger gelehnt
-    chk.update(2.0, {"state": "neutral", "event": "tap", "move_tap": 1})  # kurz gelehnt
+    chk.update(1.0, {"state": "hold", "event": "hold_start", "event_dir": 1})  # länger gelehnt
+    chk.update(2.0, {"state": "neutral", "event": "tap", "event_dir": 1})  # kurz gelehnt
     st = chk.status()
     assert st["false"] == 0 and st["counter"] == "2/3"
-    chk.update(3.0, {"state": "hold", "event": "hold_start", "direction": -1})
+    chk.update(3.0, {"state": "hold", "event": "hold_start", "event_dir": -1})
     assert chk.status()["false"] == 1  # falsche Richtung bleibt eine Fehlauslösung
