@@ -274,6 +274,7 @@ class LeanCheck:
         self.index = 0
         self.done = 0
         self.false = 0
+        self.too_long = 0  # Klick-Schritt: in die richtige Richtung, aber gehalten
         self.results: list[dict[str, Any]] = []
         self._t_step: float | None = None
         self._holding = False
@@ -312,8 +313,11 @@ class LeanCheck:
             else:
                 self.false += 1
         elif event == "hold_start":
-            if step.kind == "hold" and int(loco.get("direction", 0)) == step.direction:
+            direction = int(loco.get("direction", 0))
+            if step.kind == "hold" and direction == step.direction:
                 self._holding = True
+            elif step.kind == "tap" and direction == step.direction:
+                self.too_long += 1  # richtige Richtung, nur zu lange: Hinweis, kein Fehler
             else:
                 self.false += 1
         elif event == "hold_end":
@@ -338,7 +342,7 @@ class LeanCheck:
         self.results.append({"text": step.text, "kind": step.kind, "done": done,
                              "target": target, "false": self.false})  # fmt: skip
         self.index += 1
-        self.done = self.false = 0
+        self.done = self.false = self.too_long = 0
         self._t_step = t_s
         self._holding = False
         return True
@@ -360,4 +364,6 @@ class LeanCheck:
         elif step.kind == "quiet" and t_s is not None and self._t_step is not None:
             out["counter"] = f"noch {max(0.0, step.duration_s - (t_s - self._t_step)):.0f} s"
         out["false"] = self.false
+        if self.too_long:
+            out["hint"] = "Zu lange gelehnt (= Halten) – kurz lehnen und sofort zurück"
         return out

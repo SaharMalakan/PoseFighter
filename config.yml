@@ -83,7 +83,8 @@ locomotion:                   # Laufen vor/zurück per Vor-/Zurücklehnen (Kopf 
   baseline_ema_alpha: 0.01    # Ausgangsposition langsam nachführen, nur im Zustand NEUTRAL
   one_euro: {min_cutoff: 1.0, beta: 0.3, d_cutoff: 1.0}
   gate:                       # Lehnen ignorieren, solange andere Bewegungen laufen
-    ankle_lift: 0.35          # Knöchel-Höhenunterschied in Rumpflängen (Tritt)
+    ankle_lift: 0.6           # Knöchel-Höhenunterschied in Rumpflängen (Tritt); 0,35 sperrte das
+                              # Vorlehnen in Kampfhaltung (Ferse hebt sich: ~0,5, 2026-11-29)
     root_vel_y: 1.5           # vertikale Hüftgeschwindigkeit in Rumpflängen/s (Sprung/Ducken)
     release_s: 0.25           # Sperre bleibt nach dem Ende der Bewegung noch so lange aktiv
 

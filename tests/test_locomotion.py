@@ -288,3 +288,15 @@ def test_lean_check_counts_steps_and_false_triggers():
     assert not chk.finished
     assert _check_run(chk, [(22.1, {})]) and chk.finished
     assert chk.status()["summary"] == ["Erkannt 8/8", "Fehlauslösungen 2"]
+
+
+def test_lean_check_long_lean_in_tap_step_is_hint_not_false():
+    from posefighter.core.locomotion import LeanCheck
+
+    chk = LeanCheck.load("protocols/check.yml")
+    chk.update(0.0, {"state": "neutral"})  # kalibriert → „3× kurz nach vorne“
+    chk.update(1.0, {"state": "hold", "event": "hold_start", "direction": 1})
+    st = chk.status()
+    assert st["false"] == 0 and "Zu lange" in st["hint"] and st["counter"] == "0/3"
+    chk.update(2.0, {"state": "hold", "event": "hold_start", "direction": -1})
+    assert chk.status()["false"] == 1  # falsche Richtung bleibt eine Fehlauslösung

@@ -287,6 +287,8 @@ def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
     ]
     if chk.get("counter"):
         lines.append((chk["counter"], 2.6, WHITE, 3))
+    if chk.get("hint"):
+        lines.append((chk["hint"], 0.8, ORANGE, 2))
     if chk.get("false"):
         lines.append((f"Fehlauslösungen: {chk['false']}", 0.8, ORANGE, 2))
     _panel_text(g, lines, w / 2, h * 0.25, s)
