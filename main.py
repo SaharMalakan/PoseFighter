@@ -77,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--collect.notes", help='z. B. "Raum A, Tageslicht, Hoodie, 3 m"')
     p.add_argument("--collect.reps_override", type=int, help="Wiederholungen pro Klasse (Test)")
     p.add_argument("--collect.beep", type=str2bool)
+    p.add_argument("--collect.rounds", type=int, help="Runden am Stück, je eine Session")
     p.add_argument("--collect.gesture", type=str2bool, help="Hand über den Kopf = Start/Stopp")
     p.add_argument("--collect.out_dir")
     p.add_argument("--collect.participants_file")

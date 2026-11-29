@@ -64,3 +64,15 @@ def test_mask_before_start_and_nan_are_zero() -> None:
     w, m = make_window(t, f, t[25])
     assert not m.all() and np.isfinite(w).all()
     assert (w[~m] == 0).all()
+
+
+def test_resolve_action_projectile_only_when_turned():
+    from posefighter.core.action import resolve_action
+
+    assert resolve_action("special", turned=False) == "idle"  # im Profil nie Projektil
+    assert resolve_action("punch", turned=False) == "punch"
+    assert resolve_action("punch", turned=True) == "special"  # gedreht: Schlag = Projektil
+    assert resolve_action("special", turned=True) == "special"
+    assert resolve_action("idle", turned=True, push=True) == "special"  # Regel-Stoß
+    assert resolve_action("idle", turned=True) == "idle"
+    assert resolve_action("kick", turned=True) == "kick"

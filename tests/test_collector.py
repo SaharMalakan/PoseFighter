@@ -243,3 +243,17 @@ def test_status_has_counter_per_class(tmp_path):
     while col.counts["ok"] < 1:
         i = _run(col, 1, start=i)
     assert col.current.label == "punch" and col.status()["class_count"] == "2/2"
+
+
+def test_rounds_create_separate_sessions(tmp_path):
+    proto = {**SMALL, "classes": {"jump": {"reps": 1, "instruction": "Springen"}}}
+    col = _collector(tmp_path, proto, done_hold_s=0.3, ready_s=0.3, rounds=2, round_break_s=1.0)
+    first = col.session_dir
+    i = 0
+    while col.state != "round_break":
+        i = _run(col, 1, start=i)
+    assert col.status()["round"] == "2/2" and col.status()["break_remaining_s"] > 0.5
+    _run(col, 30 * 30, start=i)
+    assert col.finished and col.session_dir != first
+    for d in (first, col.session_dir):
+        assert len(list(d.glob("*.npz"))) == 1 and (d / "session.json").exists()

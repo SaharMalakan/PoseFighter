@@ -180,3 +180,63 @@ def test_invalid_frame_features():
     m = ext.measure(lm, False, 0, SIZE)
     f = ext.features(lm, m, 0, SIZE)
     assert not f["valid"] and np.isnan(f["head_offset"]) and f["joints_norm"].shape == (23, 2)
+
+
+# ------------------------------------------------------------------ Projektil: gedreht + Stoß
+
+
+def _upper_body_turned() -> np.ndarray:
+    """Nur der Oberkörper frontal (Schultern, Arme, Kopf), Hüfte und Beine im Profil."""
+    lm = standing_pose(yaw_deg=0)
+    front = standing_pose(yaw_deg=90)
+    upper = list(range(0, 23))
+    lm[upper] = front[upper]
+    return lm
+
+
+@pytest.mark.parametrize(
+    ("lm", "expected"),
+    [
+        (standing_pose(yaw_deg=0), False),  # Profil (Blick rechts)
+        (standing_pose(yaw_deg=180), False),  # Profil (Blick links)
+        (standing_pose(yaw_deg=90), True),  # Brust zur Kamera
+        (standing_pose(yaw_deg=270), True),  # Rücken zur Kamera
+        (_upper_body_turned(), False),  # nur Oberkörper gedreht
+    ],
+)
+def test_turned_rule(lm, expected):
+    cfg = N.TurnConfig()
+    assert (N.turn_votes(N.turn_metrics(lm, SIZE), cfg) >= 2) == expected
+    det = N.TurnDetector(cfg)
+    states = [det.update(N.turn_metrics(lm, SIZE), i / 30) for i in range(10)]
+    assert states[-1] == expected
+    if expected:  # Mindestdauer 0,15 s: im ersten Frame noch nicht
+        assert states[0] is False
+
+
+def _push_frames(side: str, toward_tv: bool, yaw: float = 90.0) -> list[dict]:
+    """Gedreht stehen, dann schnelle Hand Richtung TV (Bildrichtung = feste Blickrichtung)."""
+    facing = N.camera_facing(side)
+    tv = facing if toward_tv else -facing
+    ex = FeatureExtractor(FeatureConfig(fixed_facing=facing))
+    base = standing_pose(yaw_deg=yaw)
+    torso_x = 0.28 / (16 / 9)  # eine Rumpflänge in normierten Bild-x
+    sh_x = (base[11, 0] + base[12, 0]) / 2
+    out = []
+    for i in range(30):
+        lm = base.copy()
+        k = min(max((i - 15) / 4, 0.0), 1.0)  # ab Frame 15 in 4 Frames (0,13 s) ausstrecken
+        lm[16, 0] = sh_x + tv * k * 0.9 * torso_x
+        lm[16, 1] = base[12, 1]
+        m = ex.measure(lm, True, int(i * 1e9 / 30), SIZE)
+        out.append(ex.features(lm, m, i, SIZE))
+    return out
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_push_toward_tv(side):
+    f = _push_frames(side, toward_tv=True)
+    assert f[10]["turned"] and not any(x["push"] for x in f[:15])
+    assert any(x["push"] for x in f[15:])
+    assert not any(x["push"] for x in _push_frames(side, toward_tv=False))  # weg vom TV
+    assert not any(x["push"] for x in _push_frames(side, True, yaw=0.0))  # Profil: nie

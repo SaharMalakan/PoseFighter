@@ -98,3 +98,13 @@ def test_names(tmp_path):
     )
     assert make_clip_id("P01", "s", 0, "jump") == "P01_s_0000_jump"
     assert clip_path(tmp_path, "P01", "s", "c") == tmp_path / "P01" / "s" / "c.npz"
+
+
+def test_quality_accepts_turned_projectile_clip():
+    """Gedrehte Clips (Projektil) dürfen nicht wegen „nicht seitlich“ abgelehnt werden."""
+    for yaw in (90, 270):
+        lm = np.stack([standing_pose(yaw_deg=yaw)] * 30)
+        clip = Clip(lm, np.zeros((30, 33, 3), np.float32), np.arange(30) * 33.3,
+                    np.ones(30, bool), {})  # fmt: skip
+        ok, reason = check_quality(quality(clip))
+        assert ok, reason

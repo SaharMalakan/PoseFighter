@@ -60,7 +60,7 @@ from posefighter.paths import resolve_path
 
 log = logging.getLogger(__name__)
 
-CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE, HOLD = (
+CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE, HOLD, ROUND_BREAK = (
     "calibrate",
     "wait_ready",
     "countdown",
@@ -69,6 +69,7 @@ CALIBRATE, WAIT_READY, COUNTDOWN, RECORD, PAUSE, BREAK, DONE, HOLD = (
     "break",
     "done",
     "hold",
+    "round_break",
 )
 CLIP_MODE_NAMES = {"clips": "clip", "sequence": "sequence", "free": "free"}
 
@@ -93,6 +94,8 @@ class CollectorConfig:
     max_retries: int = 2
     break_resume_min_s: float = 5.0  # Pause frühestens nach so vielen Sekunden vorzeitig beenden
     participants_file: str = "data/participants.csv"
+    rounds: int = 1  # so viele Runden am Stück, jede Runde = neue Session
+    round_break_s: float = 60.0  # Pause zwischen den Runden
     gesture: bool = False  # Hand über den Kopf = Start/Stopp (config.yml: an)
     gesture_hold_s: float = 1.0  # so lange halten
     gesture_margin: float = 0.4  # Handgelenk so viele Rumpflängen über der Nase
@@ -169,11 +172,39 @@ class Collector:
         self.protocol = Protocol.load(cfg.protocol)
         self.protocol.validate(labels)
         self.mode = self.protocol.mode
-        self.session_id = make_session_id(self.protocol.name)
         self.out_dir = resolve_path(cfg.out_dir)
-        self.session_dir = self.out_dir / cfg.participant / self.session_id
         self.beeper = Beeper(cfg.beep)
+        self.round = 1
+        self._base_seed = self.protocol.get("seed", 0)
+        self.calibration: dict[str, Any] | None = None
+        self.finished = False
+        self.state = CALIBRATE
+        self._t = 0.0
+        self._t_state = 0.0
+        self._ok_since: float | None = None
+        self._none_since: float | None = None
+        self._message = ("", True)
+        self._last_tick = -1
+        self._hips: deque[tuple[float, float, float]] = deque()
+        self._hand_since: float | None = None  # Hand seit wann oben (Geste)
+        self._hand_latched = False  # Geste ausgelöst, erst nach dem Senken wieder scharf
+        self._new_session()
+        if ensure_participant(resolve_path(cfg.participants_file), cfg.participant):
+            log.info(
+                "Neue Person %s in participants.csv angelegt – Händigkeit/Größe ergänzen",
+                cfg.participant,
+            )
+
+    def _new_session(self) -> None:
+        """Neue Session (Runde): eigene session_id/Ordner, Plan (je Runde neu gemischt), Zähler."""
+        if self.round > 1 and self._base_seed is not None:
+            self.protocol.raw["seed"] = int(self._base_seed) + self.round - 1
+        self.session_id = make_session_id(self.protocol.name)
+        if (self.out_dir / self.cfg.participant / self.session_id).exists():
+            self.session_id += f"-{self.round}"  # gleiche Sekunde: nie in eine alte Session
+        self.session_dir = self.out_dir / self.cfg.participant / self.session_id
         self.started_at = datetime.now().isoformat(timespec="seconds")
+        cfg = self.cfg
         if self.mode == "clips":
             self.queue: list[ClipSpec] = build_plan(self.protocol, cfg.reps_override)
         else:
@@ -198,27 +229,13 @@ class Collector:
         self.saved: list[dict[str, Any]] = []
         self.counts = {"ok": 0, "auto_rejected": 0, "discarded": 0}
         self.calibrations: list[dict[str, Any]] = []
-        self.calibration: dict[str, Any] | None = None
-        self.finished = False
         self._file_idx = 0
         self._since_break = 0
-        self.state = CALIBRATE
-        self._t = 0.0
-        self._t_state = 0.0
-        self._ok_since: float | None = None
-        self._none_since: float | None = None
-        self._message = ("", True)
-        self._last_tick = -1
-        self._hips: deque[tuple[float, float, float]] = deque()
-        self._hand_since: float | None = None  # Hand seit wann oben (Geste)
-        self._hand_latched = False  # Geste ausgelöst, erst nach dem Senken wieder scharf
         self._reset_buffers()
-        if ensure_participant(resolve_path(cfg.participants_file), cfg.participant):
-            log.info(
-                "Neue Person %s in participants.csv angelegt – Händigkeit/Größe ergänzen",
-                cfg.participant,
-            )
-        log.info("Session %s: %d Einträge, Modus %s", self.session_id, self.total, self.mode)
+        log.info(
+            "Session %s (Runde %d/%d): %d Einträge, Modus %s",
+            self.session_id, self.round, self.cfg.rounds, self.total, self.mode,
+        )  # fmt: skip
 
     # ------------------------------------------------------------------ Hauptschleife
 
@@ -382,8 +399,21 @@ class Collector:
             self._enter(WAIT_READY)
 
     def _on_done(self, t, pose, status, cal_done, left, loco) -> None:
-        if t - self._t_state >= self.cfg.done_hold_s:
-            self.finished = True
+        if t - self._t_state < self.cfg.done_hold_s:
+            return
+        if self.round < self.cfg.rounds:  # nächste Runde = neue Session, vorher Pause
+            self._write_session(final=True)
+            self.round += 1
+            self._new_session()
+            self._message = ("", True)
+            self._enter(ROUND_BREAK)
+            return
+        self.finished = True
+
+    def _on_round_break(self, t, pose, status, cal_done, left, loco) -> None:
+        if t - self._t_state >= self.cfg.round_break_s:
+            self.beeper.beep(1000, 100, times=2)
+            self._enter(WAIT_READY)  # Kalibrierung läuft bei Bedarf neu (WAIT_READY prüft sie)
 
     # ------------------------------------------------------------------ Aufnahme
 
@@ -647,6 +677,7 @@ class Collector:
                     f"Clip {min(self.finished_items + 1, self.total)}/{self.total} · {spec.label}"
                     + (f" ({spec.variant})" if spec.variant else "")
                     + (f" · Wiederholung {spec.retry}" if spec.retry else "")
+                    + (f" · Runde {self.round}/{self.cfg.rounds}" if self.cfg.rounds > 1 else "")
                     + f" · {self.cfg.participant} · {self.session_id}"
                 ),
             )
@@ -677,6 +708,9 @@ class Collector:
                 out["prompt"] = self._fired[-1][1].text
             if spec.label == "lean" or self.mode == "sequence":
                 out["lean_live"] = {"taps": self._taps, "hold_s": round(self._hold_s, 2)}
+        out["round"] = f"{self.round}/{self.cfg.rounds}"
+        if st == ROUND_BREAK:
+            out["break_remaining_s"] = max(0.0, self.cfg.round_break_s - (t - self._t_state))
         if st == BREAK:
             out["break_remaining_s"] = max(
                 0.0, float(self.protocol.get("break_s", 30)) - (t - self._t_state)

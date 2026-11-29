@@ -68,6 +68,7 @@ class CameraModule(Module):
         if frame is None:
             return {"camera_ok": cam.ok, "camera_perf": perf}
         h, w = frame.image.shape[:2]
+        perf["brightness"] = float(frame.image[::16, ::16].mean())  # schwarzes Bild erkennen
         return {
             "frame": frame.image,
             "frame_ts_ns": frame.ts_ns,

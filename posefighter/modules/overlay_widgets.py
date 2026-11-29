@@ -138,7 +138,22 @@ RED = (40, 40, 230)
 
 
 def _panel_text(g, lines, cx: float, y: float, s: float) -> None:
-    """Mehrere zentrierte Zeilen ``(text, scale, color, thickness)`` auf einem Panel."""
+    """Mehrere zentrierte Zeilen ``(text, scale, color, thickness)`` auf einem Panel.
+
+    Zu lange Zeilen werden an Wortgrenzen umgebrochen (bei 640 px Breite sonst abgeschnitten)."""
+    max_w = 2 * cx - 80 * s
+    wrapped = []
+    for text, sc, color, th in lines:
+        line = ""
+        for word in str(text).split(" "):
+            test = f"{line} {word}".strip()
+            if line and text_size(test, sc * s, th)[0] > max_w:
+                wrapped.append((line, sc, color, th))
+                line = word
+            else:
+                line = test
+        wrapped.append((line, sc, color, th))
+    lines = wrapped
     sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
     width = max(w for w, _ in sizes) + 60 * s
     height = sum(h for _, h in sizes) + (len(lines) + 1) * 22 * s
@@ -254,6 +269,14 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
     elif state == "pause":
         if message:
             _panel_text(g, [(message, 1.4, msg_color, 3)], cx, h * 0.33, s)
+    elif state == "round_break":
+        remaining = col.get("break_remaining_s", 0.0)
+        _panel_text(
+            g,
+            [("PAUSE", 2.4, YELLOW, 3), (f"Runde {col.get('round', '')} startet in", 1.0, WHITE, 2),
+             (f"{remaining:.0f} s", 3.2, WHITE, 3), ("Stopp: Hand über den Kopf", 0.7, GREY, 1)],
+            cx, h * 0.2, s,
+        )  # fmt: skip
     elif state == "break":
         remaining = col.get("break_remaining_s", 0.0)
         _panel_text(

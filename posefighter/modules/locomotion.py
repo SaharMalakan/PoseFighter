@@ -67,6 +67,7 @@ class LocomotionModule(Module):
             self.ctrl.set_baseline(cal["result"]["head_baseline"], t_s)
 
         vel = feats.get("root_vel")
+        self.ctrl.set_external_gate(bool(feats.get("turned")))  # gedreht (Projektil): kein Laufen
         out = self.ctrl.update(
             t_s,
             feats.get("head_offset", float("nan")),

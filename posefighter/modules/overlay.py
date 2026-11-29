@@ -79,6 +79,7 @@ class Overlay(Module):
         self.stages = StageTimer(120)
         self.graph = LocoGraph()
         self._last_step_ns = 0
+        self._last_log_ns = 0
         self._last_ts = None
         self._title_set = False
         self._flash_dir = 0
@@ -141,6 +142,7 @@ class Overlay(Module):
 
         g.layer("debug")
         self._draw_debug(g, data.get("features"), size, mirror)
+        self._draw_stages(g, size)
 
         collector = data.get("collector")
         if collector:
@@ -151,9 +153,15 @@ class Overlay(Module):
             g.layer("collector")
             draw_check(g, loco["check"], size)
 
-        if loco:
+        if loco and not collector:  # Verlaufsgraph kostet Zeichenzeit, bei der Aufnahme aus
             self.graph.add(loco)
             self.graph.draw(g, loco)
+        self.stages.add("overlay", (time.perf_counter_ns() - now) / 1e6)
+        if now - self._last_log_ns > 10e9:  # alle 10 s ins Log: FPS und Zeit pro Stufe
+            self._last_log_ns = now
+            stages = ", ".join(f"{k} {self.stages.stats(k).mean:.1f}" for k in self.stages.names())
+            log.info("FPS %.1f, Schleife %.1f ms, Stufen ms: %s", self.fps.fps, self.loop.mean,
+                     stages)  # fmt: skip
 
         out["galy"] = g
         self._pace_replay(cfg, pose)
@@ -235,6 +243,9 @@ class Overlay(Module):
         feats = data.get("features") or {}
         if "stage_ms" in feats:
             self.stages.add("preprocess", feats["stage_ms"])
+        col = data.get("collector") or {}
+        if "stage_ms" in col:
+            self.stages.add("collector", col["stage_ms"])
         loco = data.get("locomotion") or {}
         if loco.get("new") and loco.get("ts_ns") == ts:
             self.stages.add("locomotion", loco.get("stage_ms", np.nan))
@@ -258,8 +269,8 @@ class Overlay(Module):
             cam_w, cam_h = info.get("actual_size", ["?", "?"])
             interval = fmt(perf.get("capture_interval_ms"), ".1f")
             lines.append(
-                f"Kamera {cam_w}x{cam_h} {info.get('fourcc', '?')}   Intervall {interval} ms   "
-                f"verworfen {perf.get('dropped', 0)}"
+                f"Kamera {info.get('variant') or info.get('fourcc', '?')} ({cam_w}x{cam_h})   "
+                f"Intervall {interval} ms   verworfen {perf.get('dropped', 0)}"
             )
         if pose_info:
             inf = self.stages.stats("inference")
@@ -286,6 +297,13 @@ class Overlay(Module):
         if data.get("camera_ok") is False:
             self._warning(g, "KAMERA GETRENNT", size, row)
             row += 1
+        dark = perf.get("brightness") is not None and perf["brightness"] < 10
+        if info and (info.get("test_ok") is False or dark):
+            # kurze Zeilen: bei 640 px Breite passt der große Warntext sonst nicht
+            self._warning(g, "KAMERA BELEGT?", size, row)
+            self._warning(g, "Teams, Camo, 2. Fenster", size, row + 1)
+            self._warning(g, "schließen", size, row + 2)
+            row += 3
         if pose_info:
             missing = pose_info.get("missing") or []
             if status == "none":
@@ -293,7 +311,11 @@ class Overlay(Module):
             elif status == "partial":
                 text = "FÜSSE NICHT IM BILD" if "feet" in missing else "KÖRPER NICHT GANZ IM BILD"
                 self._warning(g, text, size, row)
-            if (data.get("features") or {}).get("facing_mismatch"):
+            feats_hud = data.get("features") or {}
+            if feats_hud.get("turned"):  # Körper gedreht: Laufen gesperrt, Projektil möglich
+                text = "PROJEKTIL!" if feats_hud.get("push") else "PROJEKTIL BEREIT"
+                self._warning(g, text, size, row + 2)
+            if feats_hud.get("facing_mismatch"):
                 self._warning(g, "Kameraseite falsch eingestellt? (--camera_side)", size, row + 1)
             if pose_info.get("num_poses", 0) > 1:
                 draw_text(
@@ -304,6 +326,23 @@ class Overlay(Module):
                     YELLOW,
                     2,
                 )
+
+    def _draw_stages(self, g: GALYX, size: tuple[int, int]) -> None:
+        """Mittlere Zeit pro Stufe in ms (Layer „debug“): Wo geht die Bildrate verloren?"""
+        w, h = size
+        s = h / 720.0
+        names = {"camera_wait": "Kamera", "inference": "Pose", "preprocess": "Prep",
+                 "locomotion": "Lauf", "collector": "Aufn.", "overlay": "Zeichnen"}  # fmt: skip
+        parts = [
+            f"{label} {fmt(self.stages.stats(key).mean)}"
+            for key, label in names.items()
+            if key in self.stages.names()
+        ]
+        if not parts:
+            return
+        text = "ms: " + " | ".join(parts) + f" | Schleife {fmt(self.loop.mean)}"
+        g.rectangle((0, h - 34 * s), (w, h), BLACK, -1, alpha=0.5)
+        draw_text(g, text, (10 * s, h - 10 * s), 0.6 * s, WHITE, 1, False)
 
     @staticmethod
     def _draw_debug(g: GALYX, feats: dict | None, size: tuple[int, int], mirror: bool) -> None:

@@ -63,3 +63,14 @@ def make_window(
     mask = np.isfinite(out).all(axis=-1) & (tq >= t[0] - 1e-6) & (tq <= t[-1] + 1e-6)
     out = np.where(mask[..., None], out, 0.0)
     return out.astype(np.float32), mask
+
+
+def resolve_action(label: str, turned: bool, push: bool = False) -> str:
+    """Live-Entscheidung (Teil C): Netz-Klasse + Regel „gedreht“ + Regel-Stoß Richtung TV.
+
+    Projektil (``special``) nur in gedrehter Haltung: dort wird auch ``punch`` (und ein per Regel
+    erkannter Stoß) zum Projektil. Im Profil gibt es nie ein Projektil (``special`` → ``idle``).
+    """
+    if turned:
+        return "special" if label in ("special", "punch") or push else label
+    return "idle" if label == "special" else label

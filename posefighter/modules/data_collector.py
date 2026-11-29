@@ -8,6 +8,7 @@ werden ``session.json`` abgeschlossen und ``data/manifest.csv`` aktualisiert.
 from __future__ import annotations
 
 import logging
+import time
 
 from SignalHub import EngineMode, Module
 
@@ -65,6 +66,7 @@ class DataCollector(Module):
         if not pose or pose.get("ts_ns") == self._last_ts:
             return {"collector": self.core.status()}
         self._last_ts = pose["ts_ns"]
+        t0 = time.perf_counter_ns()
         status = self.core.update(
             pose["ts_ns"] / 1e9,
             pose,
@@ -72,6 +74,7 @@ class DataCollector(Module):
             data.get("calibration"),
             data.get("locomotion"),
         )
+        status["stage_ms"] = (time.perf_counter_ns() - t0) / 1e6  # Zeit pro Stufe im Debug-HUD
         if self.core.finished:
             return {"collector": status}, EngineMode.TERMINATE
         return {"collector": status}

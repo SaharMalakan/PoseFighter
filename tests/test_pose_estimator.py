@@ -101,3 +101,60 @@ def test_classify_status_profile_with_hidden_far_side():
     assert classify_status(pose) == ("ok", [])
     pose.lm_img[[LEFT_WRIST, RIGHT_WRIST], 3] = 0.1  # beide Hände unsichtbar
     assert classify_status(pose) == ("partial", ["hands"])
+
+
+# ------------------------------------------------------------------ Kamera: Selbsttest/Fallback
+
+
+class _FakeCap:
+    """Fake-``VideoCapture``: liefert schwarze oder normale Bilder mit ~100 FPS."""
+
+    def __init__(self, black: bool) -> None:
+        self.black = black
+        self.released = False
+
+    def read(self):
+        time.sleep(0.01)
+        value = 0 if self.black else 120
+        return True, np.full((48, 64, 3), value, np.uint8)
+
+    def release(self) -> None:
+        self.released = True
+
+
+def _fake_open(black_variants: set[str], opened: list):
+    from posefighter.core.camera import CameraInfo
+
+    def open_capture(cfg):
+        variant = f"{cfg.backend} {'MJPG' if cfg.mjpg else 'YUY2'} {cfg.width}x{cfg.height}"
+        cap = _FakeCap(variant in black_variants)
+        opened.append((variant, cap))
+        info = CameraInfo(0, cfg.backend, (cfg.width, cfg.height), 30.0, (cfg.width, cfg.height),
+                          30.0, "MJPG" if cfg.mjpg else "YUY2", variant)  # fmt: skip
+        return cap, info
+
+    return open_capture
+
+
+def test_camera_falls_back_when_black(monkeypatch):
+    from posefighter.core import camera as C
+
+    opened: list = []
+    monkeypatch.setattr(C, "open_capture", _fake_open({"dshow MJPG 640x480"}, opened))
+    cfg = C.CameraConfig(width=640, height=480, mjpg=True, self_test_s=0.2)
+    cap, info, active = C.open_with_fallback(cfg)
+    assert [v for v, _ in opened] == ["dshow MJPG 640x480", "dshow YUY2 640x480"]
+    assert opened[0][1].released and not cap.released  # schwarze Variante freigegeben
+    assert info.variant == "dshow YUY2 640x480" and info.test_ok and active.mjpg is False
+    assert info.test_brightness > 10 and info.test_fps >= 15
+
+
+def test_camera_all_black_keeps_best_and_flags(monkeypatch):
+    from posefighter.core import camera as C
+
+    opened: list = []
+    black = {"dshow MJPG 640x480", "dshow YUY2 640x480", "msmf YUY2 640x480"}
+    monkeypatch.setattr(C, "open_capture", _fake_open(black, opened))
+    cap, info, _ = C.open_with_fallback(C.CameraConfig(width=640, height=480, self_test_s=0.2))
+    assert len(opened) == 3 and info.test_ok is False  # HUD: „KAMERA BELEGT?“
+    assert sum(not c.released for _, c in opened) == 1 and not cap.released
