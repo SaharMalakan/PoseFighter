@@ -26,9 +26,11 @@ log = logging.getLogger(__name__)
 
 BACKENDS: dict[str, int] = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
 # Ersatzvarianten nach der konfigurierten (msmf öffnet auf dem Laptop erst nach 30–35 s)
+# 16:9-Modi (voller Bildwinkel; 640x480 ist bei der Laptop-Kamera ein Mittelausschnitt),
+# YUY2 nur in 640x360 (YUY2 1280x720 liefert über USB 2.0 nur ~10 FPS)
 FALLBACKS: tuple[dict[str, Any], ...] = (
-    {"backend": "dshow", "mjpg": False, "width": 640, "height": 480},
-    {"backend": "msmf", "mjpg": False, "width": 640, "height": 480},
+    {"backend": "dshow", "mjpg": False, "width": 640, "height": 360},
+    {"backend": "msmf", "mjpg": False, "width": 1280, "height": 720},
 )
 MIN_BRIGHTNESS = 10.0  # mittlere Helligkeit 0–255; darunter gilt das Bild als schwarz
 
