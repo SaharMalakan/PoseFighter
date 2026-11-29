@@ -1,8 +1,8 @@
 # Einzelclips aller Klassen (freihändige Aufnahme nach Protokoll).
 name: basis
 mode: clips
-countdown_s: 2.0
-pause_between_s: 1.0
+countdown_s: 5.0        # so lange steht die Anweisung groß im Bild (2 s war zu kurz zum Lesen)
+pause_between_s: 2.0
 break_every: 25
 break_s: 30
 shuffle: true
