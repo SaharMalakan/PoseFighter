@@ -79,3 +79,37 @@ def test_model_is_small_and_causal() -> None:
     y[:, :, -1] += 5.0
     with torch.no_grad():
         np.testing.assert_allclose(model.body(x)[:, :, :-1], model.body(y)[:, :, :-1], atol=1e-6)
+
+
+def test_camera_left_and_right_give_same_features():
+    """Kamera rechts (Synthetik: Blick nach +x) und dieselbe Bewegung von links gefilmt (Bild
+    horizontal gespiegelt, Gelenknamen bleiben – die Kamera sieht nur die andere Körperseite)."""
+    from posefighter.core.normalization import FeatureConfig
+    from posefighter.train import clip_features
+
+    clip = make_clip("punch")
+    right = np.asarray(clip.lm_img, np.float64)
+    left = right.copy()
+    left[..., 0] = 1.0 - left[..., 0]
+    fcfg = FeatureConfig()
+    f_right = clip_features(right, clip.t_ms, {**clip.meta, "camera_side": "right"}, fcfg)
+    f_left = clip_features(left, clip.t_ms, {**clip.meta, "camera_side": "left"}, fcfg)
+    np.testing.assert_allclose(f_left, f_right, atol=1e-5)
+    # falsche Seite → vorne/hinten vertauscht (deshalb die Warnung im HUD)
+    f_wrong = clip_features(left, clip.t_ms, {**clip.meta, "camera_side": "right"}, fcfg)
+    assert np.abs(f_wrong - f_right).max() > 0.1
+
+
+def test_fixed_facing_and_mismatch_warning():
+    from posefighter.core.normalization import FeatureConfig, FeatureExtractor, camera_facing
+    from posefighter.core.synthetic import standing_pose
+
+    assert camera_facing("left") == -1 and camera_facing("right") == 1
+    assert camera_facing(None) is None
+    lm = standing_pose(yaw_deg=180)  # Nase zeigt im Bild nach links = Kamera links
+    for side, warn in (("left", False), ("right", True)):
+        ex = FeatureExtractor(FeatureConfig(fixed_facing=camera_facing(side)))
+        for i in range(45):  # 1,5 s
+            m = ex.measure(lm, True, int(i * 1e9 / 30), [1280, 720])
+            f = ex.features(lm, m, i, [1280, 720])
+        assert f["facing"] == camera_facing(side) and f["facing_mismatch"] is warn

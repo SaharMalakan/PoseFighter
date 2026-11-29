@@ -10,14 +10,14 @@ Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Da
 
 ```powershell
 # Live testen (FPS im HUD ≥ 25)
-uv run python main.py
+uv run python main.py --camera_side left                                       # Kamera links von dir (sonst right)
 uv run python main.py --mode record --recorder.file record/lehnen.pickle   # mit Aufzeichnung
 uv run python main.py --mode replay --recorder.file record/lehnen.pickle   # Replay (Menü Canvas → Locomotion)
 
-# Aufnehmen (Pn = Pseudonym, Notizen: Raum, Licht, Kleidung, Abstand, Blickrichtung)
-uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml   --collect.notes "..."
-uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml --collect.notes "..."
-uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml    --collect.notes "..."
+# Aufnehmen (Pn = Pseudonym, Notizen: Raum, Licht, Kleidung, Abstand; --camera_side: Kamera links|rechts von dir)
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --camera_side left --collect.notes "..."
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml --camera_side left --collect.notes "..."
+uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/frei.yml --camera_side left --collect.notes "..."
 
 # Review: nur auffällige Clips
 uv run python -m posefighter.dataset_index --suspicious
@@ -106,7 +106,7 @@ Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein
 - Helles, gleichmäßiges Licht auf die der Kamera zugewandte Seite. Bei wenig Licht senkt die Auto-Belichtung die Bildrate (gemessen 16,7 statt 30 FPS) – dann mehr Licht oder `--camera.exposure -5`.
 - Zuschauer seitlich ausblenden: `--pose.roi_x 0.2 0.8` (nur der mittlere Bildstreifen wird ausgewertet).
 - Laufen: Oberkörper kurz nach vorne bzw. hinten lehnen und zurück = ein Schritt (Klick), gelehnt halten = laufen. Nach dem Betreten 2 s seitlich zur Kamera in Kampfhaltung ruhig stehen (Kalibrierung, auch automatisch nach Besucherwechsel); diese Haltung ist der Nullpunkt fürs Lehnen.
-- Street Fighter: Die Person schaut wie ihre Figur zum Gegner; springt die Figur über den Gegner, dreht sich die Person mit um (Blickrichtung wird automatisch erkannt). Zurücklehnen = zurück = Blocken. Empfohlen: Steuerungsart „Modern“ (siehe `docs/entscheidungen.md`).
+- Die Person schaut **immer nach vorn zum TV** und dreht sich nie um; die Kamera steht seitlich (`camera_side: left|right` in config.yml bzw. `--camera_side`). Daraus folgt die feste Blickrichtung; passt die Pose nicht dazu, warnt das HUD „Kameraseite falsch eingestellt?“. Zurücklehnen = zurück = Blocken. Empfohlen: Steuerungsart „Modern“ (siehe `docs/entscheidungen.md`).
 
 ## Aufbau
 

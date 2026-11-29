@@ -44,6 +44,7 @@ class DataCollector(Module):
             "pose_model": cfg_get(cfg, "pose.model"),
             "num_poses": cfg_get(cfg, "pose.num_poses"),
             "mirrored": bool(cfg_get(cfg, "camera.mirror", True)),
+            "camera_side": cfg_get(cfg, "camera_side"),
             "config": {
                 k: cfg.get(k)
                 for k in ("camera", "pose", "preprocessing", "calibration", "locomotion", "collect")

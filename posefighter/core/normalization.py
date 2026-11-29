@@ -12,7 +12,8 @@ Einheiten und Achsen:
 - „aspektkorrigiert“: ``x' = x · W/H``, ``y' = y`` – beide in Bildhöhen, Abstände sind isotrop.
 - Rumpflänge ``L`` = Abstand Schultermitte–Hüftmitte (aspektkorrigiert, in Bildhöhen).
 - ``facing``: Blickrichtung im **ungespiegelten** Bild, +1 = nach rechts (+x), −1 = nach links.
-  Aus Nase vor Ohren und Zehen vor Ferse (:func:`facing_score`), mit Hysterese beim Umdrehen.
+  Fest aus ``camera_side`` (:func:`camera_facing`, die Person schaut immer nach vorn zum TV);
+  ohne ``camera_side`` aus Nase vor Ohren und Zehen vor Ferse (:func:`facing_score`) mit Hysterese.
 - ``joints_norm``: Ursprung Hüftmitte, Einheit Rumpflängen, x = Bild-x · ``facing``
   (vorne positiv), y nach oben positiv.
 - ``head_offset``: Kopfmitte minus Hüftmitte in Blickrichtung, positiv = vorgelehnt.
@@ -87,6 +88,16 @@ def facing_score(
         score = (np.nan_to_num(dx) * w).sum(axis=-1) / wsum * aspect(image_size) / torso
         shoulders = np.abs(xy[..., LEFT_SHOULDER, 0] - xy[..., RIGHT_SHOULDER, 0]) / torso
     return np.where((wsum > 0) & (shoulders <= max_shoulder_width), score, np.nan)
+
+
+# Kamera links/rechts von der Person, die nach vorn zum TV schaut → feste Blickrichtung im
+# ungespiegelten Bild (Kamera links sieht die linke Körperseite, die Nase zeigt im Bild nach links)
+CAMERA_SIDE_FACING: dict[str, int] = {"left": -1, "right": 1}
+
+
+def camera_facing(camera_side: str | None) -> int | None:
+    """Feste Blickrichtung aus ``camera_side`` (``None`` = automatisch aus der Pose)."""
+    return CAMERA_SIDE_FACING.get(str(camera_side).lower()) if camera_side else None
 
 
 def next_facing(facing: int, score: float, threshold: float) -> int:
@@ -237,6 +248,7 @@ class FeatureConfig:
     calm_velocity: float = 0.5
     facing_threshold: float = 0.1
     max_shoulder_width: float = 0.6
+    fixed_facing: int | None = None  # aus camera_side; None = automatisch (Hysterese)
     one_euro: dict[str, float] = field(
         default_factory=lambda: {"min_cutoff": 1.5, "beta": 0.05, "d_cutoff": 1.0}
     )
@@ -280,6 +292,7 @@ class Measurement:
     head_dx: float = float("nan")  # Kopf − Hüfte in Blickrichtung, Bildhöhen
     tilt: float = float("nan")  # Rumpfneigung |dx/dy| Schulter−Hüfte (0 = aufrecht)
     profile: bool = False  # steht seitlich zur Kamera (Blickrichtung eindeutig)
+    facing_mismatch_s: float = 0.0  # so lange widerspricht die Pose der festen Blickrichtung
 
     @property
     def t_s(self) -> float:
@@ -298,7 +311,9 @@ class FeatureExtractor:
         self.cfg = cfg or FeatureConfig()
         self.joints = JOINT_SETS.get(self.cfg.joint_set, JOINT_SETS["body"])
         self.calibration: Calibration | None = None
-        self.facing = 1  # bis die Pose eindeutig ist (wie track_facing offline)
+        self.facing = self.cfg.fixed_facing or 1  # sonst 1, bis die Pose eindeutig ist
+        self._auto_facing = 1  # aus der Pose (bei fester Blickrichtung nur zur Plausibilität)
+        self._mismatch_since: float | None = None
         self._scale = Ema(self.cfg.scale_ema_alpha)
         self._hip_y0 = Ema(self.cfg.scale_ema_alpha)
         self._speed = Ema(0.3)  # geglättete Hüftgeschwindigkeit für „ruhig“ (Rohwert zittert)
@@ -326,7 +341,15 @@ class FeatureExtractor:
             return Measurement(False, int(ts_ns), self.facing)
         cfg = self.cfg
         score = float(facing_score(lm_img, image_size, cfg.min_visibility, cfg.max_shoulder_width))
-        self.facing = next_facing(self.facing, score, cfg.facing_threshold)
+        self._auto_facing = next_facing(self._auto_facing, score, cfg.facing_threshold)
+        self.facing = cfg.fixed_facing or self._auto_facing
+        # Pose zeigt eindeutig in die andere Richtung → camera_side vermutlich falsch eingestellt
+        wrong = bool(cfg.fixed_facing) and abs(score) >= cfg.facing_threshold
+        wrong = wrong and int(np.sign(score)) != cfg.fixed_facing
+        if wrong:
+            self._mismatch_since = self._mismatch_since if self._mismatch_since else t_s
+        else:
+            self._mismatch_since = None
         xy = aspect_xy(lm_img, image_size)
         hip, sh = hip_mid(xy), shoulder_mid(xy)
         vec = sh - hip
@@ -347,6 +370,7 @@ class FeatureExtractor:
             head_dx=float(head_offset(lm_img, image_size, 1.0, self.facing)),
             tilt=float(abs(vec[0]) / max(abs(vec[1]), 1e-9)),
             profile=bool(abs(score) >= cfg.facing_threshold),
+            facing_mismatch_s=t_s - self._mismatch_since if self._mismatch_since else 0.0,
         )
 
     def features(
@@ -380,6 +404,7 @@ class FeatureExtractor:
             "frame_idx": int(frame_idx),
             "facing": m.facing,
             "facing_score": m.facing_score,
+            "facing_mismatch": m.facing_mismatch_s >= 1.0,
             "joints_norm": joints.astype(np.float32),
             "vis": np.asarray(lm_img[list(self.joints), VIS], np.float32),
             "root_vel": (np.nan_to_num(m.hip_vel) / scale).astype(np.float32),
@@ -403,6 +428,7 @@ class FeatureExtractor:
             "frame_idx": int(frame_idx),
             "facing": m.facing,
             "facing_score": nan,
+            "facing_mismatch": False,
             "joints_norm": np.full((n, 2), np.nan, np.float32),
             "vis": np.zeros(n, np.float32),
             "root_vel": np.zeros(2, np.float32),
