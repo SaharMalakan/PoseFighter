@@ -23,12 +23,11 @@ def test_basis_plan_length_and_variants():
     assert len(plan) == 16 + 16 + 10 + 10 + 10 + 16 + 8 + 16  # + special (Projektil)
     counts = Counter((c.label, c.variant) for c in plan)
     assert counts[("punch", "left")] == counts[("punch", "right")] == 8
-    # Projektil: je 8 mit Brust und mit Rücken zur Kamera, eigene Anweisung je Variante
-    assert counts[("special", "zur_kamera")] == counts[("special", "weg_von_kamera")] == 8
+    # Projektil: nur mit Brust zur Kamera (Rücken zur Kamera entfällt)
+    assert counts[("special", "zur_kamera")] == 16
     special = {c.variant: c for c in plan if c.label == "special"}
-    assert "Brust" in special["zur_kamera"].instruction
-    assert "Rücken" in special["weg_von_kamera"].instruction
-    assert special["zur_kamera"].duration_s == 3.5 and special["zur_kamera"].extra == {}
+    assert set(special) == {"zur_kamera"} and "Brust" in special["zur_kamera"].instruction
+    assert special["zur_kamera"].duration_s == 4.5 and special["zur_kamera"].extra == {}
     lean_variants = ("forward_tap", "back_tap", "forward_hold", "back_hold")
     assert {counts[("lean", v)] for v in lean_variants} == {4}
     assert [c.idx for c in plan] == list(range(len(plan)))
@@ -47,7 +46,7 @@ def test_durations_instructions_and_lean_extra():
     plan = build_plan(Protocol.load("protocols/basis.yml"))
     kick = next(c for c in plan if c.label == "kick")
     punch = next(c for c in plan if c.label == "punch")
-    assert (kick.duration_s, kick.pre_roll_s, punch.duration_s) == (3.0, 1.0, 2.5)
+    assert (kick.duration_s, kick.pre_roll_s, punch.duration_s) == (3.5, 1.0, 3.0)
     hold = next(c for c in plan if c.variant == "back_hold")
     tap = next(c for c in plan if c.variant == "forward_tap")
     assert hold.extra == {"lean_dir": "back", "lean_type": "hold"}

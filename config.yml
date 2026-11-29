@@ -97,13 +97,14 @@ display:                      # Anzeigenamen (HUD/Cues); fehlende Labels werden 
            block: BLOCK, special: PROJEKTIL}
   variants: {left: links, right: rechts, forward_tap: "vor, kurz", back_tap: "zurück, kurz",
              forward_hold: "vor, halten", back_hold: "zurück, halten",
-             zur_kamera: "Brust zur Kamera", weg_von_kamera: "Rücken zur Kamera"}
+             zur_kamera: "Brust zur Kamera"}
   variants_by_label:          # Varianten je Klasse (Vorrang vor variants)
     punch: {left: linke Hand, right: rechte Hand}
     kick: {left: linkes Bein, right: rechtes Bein}
 
-projectile:                   # Projektil = Körper um 90° gedreht (Brust oder Rücken zur Kamera) +
-                              # Hand stößt Richtung TV. Merkmale in Rumpflängen, von vorn/hinten gleich.
+projectile:                   # Projektil = Körper um 90° gedreht, Brust zur Kamera (Rücken zur Kamera
+                              # entfällt: Hände von hinten verdeckt) + Hand stößt Richtung TV.
+                              # Merkmale in Rumpflängen.
                               # Echte Profil-Frames (P00, 1922): Schulter P95 0,47, Hüfte P95 0,26,
                               # Fuß P5 0,26; gedreht (Synthetik, Fotos): Schulter ~0,8, Hüfte ~0,4, Fuß ~0,1
   shoulders_on: 0.6           # gedreht, wenn 2 von 3 zutreffen: Schulterbreite > 0,6

@@ -342,12 +342,14 @@ class Collector:
             self._enter(WAIT_READY)
             return
         duration = float(self.protocol.get("countdown_s", 2.0))
-        remaining = duration - (t - self._t_state)
+        remaining = duration - (t - self._t_state)  # Zeit bis „LOS!“
         tick = int(np.ceil(remaining))
         if tick != self._last_tick and tick > 0:
             self._last_tick = tick
             self.beeper.beep(600, 60)
-        if remaining <= 0:
+        # Clips: die Aufnahme beginnt unsichtbar schon pre_roll_s vor „LOS!“ (Ruhe vor der
+        # Bewegung); im Bild läuft der Countdown weiter, roter Balken + Piep erst bei „LOS!“
+        if remaining <= self._pre_roll():
             self._reset_buffers()
             self._enter(RECORD)
             self._append(pose, t, loco)
@@ -366,7 +368,7 @@ class Collector:
         if self.mode == "clips" and self._go_frame < 0 and elapsed >= spec.pre_roll_s:
             self._go_frame = len(self._ts) - 1
             self._go_t = t
-            self.beeper.beep(1000, 150)
+            self.beeper.beep(1200, 300)  # „LOS!“: deutlich länger/höher als die Countdown-Ticks
         if self.mode == "sequence":
             while self._cue_i < len(self.cues) and self.cues[self._cue_i].t_s <= elapsed:
                 cue = self.cues[self._cue_i]
@@ -385,6 +387,10 @@ class Collector:
                 self.beeper.beep(800, 80)
         if elapsed >= spec.duration_s:
             self._save()
+
+    def _pre_roll(self) -> float:
+        """Unsichtbarer Vorlauf vor „LOS!“ (nur Einzelclips)."""
+        return self.current.pre_roll_s if self.mode == "clips" and self.current else 0.0
 
     def _on_pause(self, t, pose, status, cal_done, left, loco) -> None:
         if t - self._t_state >= float(self.protocol.get("pause_between_s", 1.0)):
@@ -686,13 +692,18 @@ class Collector:
                 1, int(np.ceil(float(self.protocol.get("countdown_s", 2.0)) - (t - self._t_state)))
             )
         if st == RECORD and spec is not None and self._ts:
-            elapsed = t - self._t0
+            pre = self._pre_roll()
+            elapsed = t - self._t0 - pre  # ab „LOS!“ (Sequenz/frei: ab Start)
             out["recording"] = True
-            out["record_progress"] = float(min(1.0, elapsed / max(spec.duration_s, 1e-6)))
-            out["remaining_s"] = max(0.0, spec.duration_s - elapsed)
+            out["record_progress"] = float(
+                np.clip(elapsed / max(spec.duration_s - pre, 1e-6), 0.0, 1.0)
+            )
+            out["remaining_s"] = max(0.0, spec.duration_s - pre - elapsed)
             if self.mode == "clips":
                 out["go"] = self._go_frame >= 0 and t - self._go_t < self.cfg.go_show_s
-                out["armed"] = self._go_frame < 0  # Pre-Roll: still stehen
+                out["armed"] = self._go_frame < 0  # Vorlauf: im Bild läuft der Countdown weiter
+                if out["armed"]:
+                    out["countdown"] = max(1, int(np.ceil(-elapsed)))
             if self.mode == "sequence" and self._fired:
                 cue = self._fired[-1][1]
                 if t - (self._t0 + cue.t_s) < float(self.protocol.get("cue_show_s", 1.0)):

@@ -1,22 +1,25 @@
 # Einzelclips aller Klassen (freihändige Aufnahme nach Protokoll).
+# Ablauf je Clip: Anweisung + Countdown (countdown_s) → „LOS!“ + langer Piep + roter Balken = Bewegung.
+# Die Aufnahme beginnt unsichtbar pre_roll_s vor „LOS!“ (Ruhe davor); duration_s zählt ab diesem Start,
+# Zeit für die Bewegung = duration_s − pre_roll_s.
 name: basis
 mode: clips
-countdown_s: 5.0        # so lange steht die Anweisung groß im Bild (2 s war zu kurz zum Lesen)
+countdown_s: 4.0        # so lange steht die Anweisung groß im Bild bis „LOS!“
 pause_between_s: 2.0
 break_every: 25
 break_s: 30
 shuffle: true
 seed: 42
-defaults: {pre_roll_s: 1.0, duration_s: 2.5}
+defaults: {pre_roll_s: 1.0, duration_s: 3.0}
 classes:
   punch:  {reps: 16, variants: [left, right], instruction: "Kampfhaltung, schneller Schlag nach vorne, zurück in Grundstellung"}
-  kick:   {reps: 16, variants: [left, right], duration_s: 3.0, instruction: "Tritt nach vorne, zurück in Grundstellung"}
-  jump:   {reps: 10, duration_s: 3.0, instruction: "Einmal hochspringen"}
-  crouch: {reps: 10, duration_s: 3.0, instruction: "Schnell ducken, kurz halten, wieder hoch"}
-  block:  {reps: 10, duration_s: 3.0, instruction: "Unterarme hoch vors Gesicht, kurz halten, lösen"}
-  lean:   {reps: 16, variants: [forward_tap, back_tap, forward_hold, back_hold], duration_s: 3.5,
+  kick:   {reps: 16, variants: [left, right], duration_s: 3.5, instruction: "Tritt nach vorne, zurück in Grundstellung"}
+  jump:   {reps: 10, duration_s: 3.5, instruction: "Einmal hochspringen"}
+  crouch: {reps: 10, duration_s: 3.5, instruction: "Schnell ducken, kurz halten, wieder hoch"}
+  block:  {reps: 10, duration_s: 3.5, instruction: "Unterarme hoch vors Gesicht, kurz halten, lösen"}
+  lean:   {reps: 16, variants: [forward_tap, back_tap, forward_hold, back_hold], duration_s: 4.0,
            instructions: {tap: "Oberkörper kurz lehnen und sofort zurück", hold: "Oberkörper lehnen, ca. 1,5 s halten, zurück"}}
   idle:   {reps: 8, duration_s: 4.0, instruction: "Locker in Kampfhaltung stehen, wippen, NICHT angreifen"}
-  special: {reps: 16, variants: [zur_kamera, weg_von_kamera], duration_s: 3.5,
-            instructions: {zur_kamera: "PROJEKTIL: mit Brust zur Kamera drehen (Füße mit), beide Hände Richtung TV stoßen, zurück in Kampfhaltung",
-                           weg_von_kamera: "PROJEKTIL: mit Rücken zur Kamera drehen (Füße mit), beide Hände Richtung TV stoßen, zurück in Kampfhaltung"}}
+  # Projektil nur mit Brust zur Kamera (Rücken zur Kamera entfällt, siehe docs/entscheidungen.md)
+  special: {reps: 16, variants: [zur_kamera], duration_s: 4.5,
+            instructions: {zur_kamera: "PROJEKTIL: mit Brust zur Kamera drehen (Füße mit), beide Hände Richtung TV stoßen, zurück in Kampfhaltung"}}
