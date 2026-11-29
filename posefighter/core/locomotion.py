@@ -354,6 +354,7 @@ class LeanCheck:
             out["summary"] = [f"Erkannt {ok}/{target}", f"Fehlauslösungen {false}"]
             return out
         out["text"] = step.text
+        out["kind"] = step.kind
         if step.kind in ("lean", "hold"):
             out["counter"] = f"{self.done}/{step.count}"
         elif step.kind == "quiet" and t_s is not None and self._t_step is not None:
