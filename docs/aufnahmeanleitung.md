@@ -47,7 +47,8 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
    ```
    - Erst **2 s seitlich zur Kamera in Kampfhaltung ruhig stehen**, so wie danach aufgenommen bzw. gespielt wird (Kalibrierung, Fortschrittsbalken). Diese Haltung wird der Nullpunkt fürs Lehnen. Steht die Person frontal, erscheint „Bitte seitlich zur Kamera stellen“.
    - **Start/Stopp per Geste:** Danach zeigt der Bildschirm „BEREIT“. Die Person hebt **eine Hand über den Kopf und hält sie 1 s** (gelber Balken, Doppelpiep) → es geht los. Dieselbe Geste stoppt jederzeit (tiefer Piep, „GESTOPPT“; ein laufender Einzelclip wird verworfen und wiederholt), noch einmal = weiter. In `sequenz`/`frei` zählt die Geste während der Aufnahme nicht, dort beendet Esc. Ohne Geste: `--collect.gesture false`.
-   - Dann je Clip: Anzeige der Bewegung („SCHLAG – rechte Hand“) mit Countdown → „Bereit … still stehen“ → Piepton + **„LOS!“** → Bewegung einmal ausführen → zurück in die Grundstellung und ruhig stehen bis „Gespeichert ✓“.
+   - Dann je Clip: Anzeige der Bewegung („SCHLAG – rechte Hand“) mit Countdown 4 s, still stehen → **„LOS!“ + langer Piep + roter Balken** = jetzt die Bewegung einmal ausführen → zurück in die Grundstellung und ruhig stehen, bis der Balken voll ist („Gespeichert ✓“). Die Aufnahme beginnt unsichtbar 1 s vor „LOS!“ (Ruhe vor der Bewegung), das muss die Person nicht wissen.
+   - Projektil nur mit **Brust zur Kamera** (Rücken zur Kamera entfällt).
    - Bei „Wiederholen: Füße nicht im Bild“ o. Ä. weiter nach hinten gehen bzw. Position korrigieren; der Clip kommt sofort noch einmal.
    - **Pause** nach 25 Clips (30 s, oder früher weiter, wenn die Person ruhig in der Mitte steht).
 4. **Protokoll sequenz** (90 s): Die Person reagiert auf zufällige Cues; dazwischen locker stehen oder zum „Laufen“ vor- oder zurücklehnen.

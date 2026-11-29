@@ -257,3 +257,25 @@ def test_rounds_create_separate_sessions(tmp_path):
     assert col.finished and col.session_dir != first
     for d in (first, col.session_dir):
         assert len(list(d.glob("*.npz"))) == 1 and (d / "session.json").exists()
+
+
+def test_go_after_full_countdown_recording_starts_hidden(tmp_path):
+    """„LOS!“ kommt nach countdown_s; der Vorlauf läuft unsichtbar im Countdown mit."""
+    proto = {**SMALL, "countdown_s": 2.0, "defaults": {"pre_roll_s": 1.0, "duration_s": 2.0}}
+    col = _collector(tmp_path, proto, ready_s=0.3)
+    t_count = t_rec = t_go = None
+    for i in range(30 * 8):
+        p = _pose(i)
+        t = p["ts_ns"] / 1e9
+        st = col.update(t, p, "ok", CAL, {})
+        if st["state"] == "countdown" and t_count is None:
+            t_count = t
+        if st["state"] == "record" and t_rec is None:
+            t_rec = t
+        if st["state"] == "record" and st.get("armed"):
+            assert st["countdown"] == 1 and st["record_progress"] == 0.0  # noch kein Balken
+        if st.get("go") and t_go is None:
+            t_go = t
+            break
+    assert t_go - t_count == pytest.approx(2.0, abs=0.05)
+    assert t_go - t_rec == pytest.approx(1.0, abs=0.05)

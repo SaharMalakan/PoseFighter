@@ -101,7 +101,7 @@ Menü **Layer**: camera, skeleton, locomotion, hud, debug, collector einzeln ein
 
 ## Projektil
 
-Fernangriff (Klasse intern `special`, Anzeige „PROJEKTIL“): Körper um 90° drehen – Brust **oder** Rücken zur Kamera, Füße mit – und eine Hand Richtung TV stoßen. „Gedreht“ erkennt eine Regel aus Schulter-, Hüftbreite und Fußlänge im Bild (2 von 3, `projectile:` in config.yml); dann ist das Laufen gesperrt und das HUD zeigt „PROJEKTIL BEREIT“. Im Profil gibt es nie ein Projektil, gedreht wird ein Schlag zum Projektil (`core.action.resolve_action`).
+Fernangriff (Klasse intern `special`, Anzeige „PROJEKTIL“): Körper um 90° drehen – **Brust zur Kamera**, Füße mit (Rücken zur Kamera gilt nicht: die Hände sind von hinten verdeckt) – und die Hände Richtung TV stoßen. „Gedreht“ erkennt eine Regel aus Schulter-, Hüftbreite und Fußlänge im Bild (2 von 3, `projectile:` in config.yml); dann ist das Laufen gesperrt und das HUD zeigt „PROJEKTIL BEREIT“. Im Profil gibt es nie ein Projektil, gedreht wird ein Schlag zum Projektil (`core.action.resolve_action`).
 
 ## Spielfläche und Kamera
 

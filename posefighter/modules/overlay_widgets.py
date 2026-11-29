@@ -224,7 +224,8 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
         if head:
             lines.append((f"Als Nächstes: {head}", 0.9, YELLOW, 2))
         _panel_text(g, lines, cx, h * 0.33, s)
-    elif state == "countdown":
+    elif state == "countdown" or (state == "record" and col.get("armed")):
+        # Einzelclip: der unsichtbare Vorlauf sieht aus wie der Countdown – Start = „LOS!“
         lines = [(head, 2.0, YELLOW, 3)]
         if col.get("instruction"):
             lines.append((col["instruction"], 0.8, WHITE, 2))
@@ -237,14 +238,6 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
         g.rectangle((w * 0.2, h - 12 * s), (w * 0.2 + w * 0.6 * prog, h - 4 * s), RED, -1)
         if col.get("go"):
             _panel_text(g, [("LOS!", 4.0, GREEN, 4)], cx, h * 0.3, s)
-        elif col.get("armed"):
-            _panel_text(
-                g,
-                [(head, 1.4, YELLOW, 2), ("Bereit … still stehen", 0.9, WHITE, 2)],
-                cx,
-                h * 0.3,
-                s,
-            )
         if col.get("cue"):
             _panel_text(g, [(col["cue"], 2.4, YELLOW, 3)], cx, h * 0.3, s)
         if col.get("prompt"):
