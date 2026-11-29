@@ -96,6 +96,7 @@ class CollectorConfig:
     gesture: bool = False  # Hand über den Kopf = Start/Stopp (config.yml: an)
     gesture_hold_s: float = 1.0  # so lange halten
     gesture_margin: float = 0.4  # Handgelenk so viele Rumpflängen über der Nase
+    hand_up_discard_s: float = 0.5  # Einzelclip nach LOS verwerfen, wenn die Hand so lange oben ist
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> CollectorConfig:
@@ -210,6 +211,7 @@ class Collector:
         self._hips: deque[tuple[float, float, float]] = deque()
         self._hand_since: float | None = None  # Hand seit wann oben (Geste)
         self._hand_latched = False  # Geste ausgelöst, erst nach dem Senken wieder scharf
+        self._hand_up = False  # Hand gerade über dem Kopf
         self._reset_buffers()
         if ensure_participant(resolve_path(cfg.participants_file), cfg.participant):
             log.info(
@@ -254,20 +256,21 @@ class Collector:
         return self.status()
 
     def _gesture(self, t: float, pose: dict[str, Any] | None) -> bool:
-        """``True`` genau einmal, wenn die Hand ``gesture_hold_s`` über dem Kopf ist."""
-        if not self.cfg.gesture:
-            return False
+        """``True`` genau einmal, wenn die Hand ``gesture_hold_s`` über dem Kopf ist.
+
+        ``_hand_up``/``_hand_since`` werden immer geführt – sie halten die Hand aus den Clips."""
         up = (
             pose is not None
             and bool(pose.get("valid"))
             and hand_raised(pose["lm_img"], self.cfg.gesture_margin)
         )
+        self._hand_up = up
         if not up:
             self._hand_since, self._hand_latched = None, False
             return False
-        if self._hand_latched:
-            return False
         self._hand_since = self._hand_since if self._hand_since is not None else t
+        if not self.cfg.gesture or self._hand_latched:
+            return False
         if t - self._hand_since >= self.cfg.gesture_hold_s:
             self._hand_latched = True
             return True
@@ -283,12 +286,17 @@ class Collector:
         if self.state in (CALIBRATE, DONE) or (self.state == RECORD and self.mode != "clips"):
             return
         if self.state == RECORD:
-            self.counts["discarded"] += 1
-            log.info("Clip verworfen (Stopp-Geste): %s", self.current.label)
-            self._reset_buffers()
+            self._discard("Stopp-Geste")
         self.beeper.beep(400, 300)
         self._message = ("Gestoppt", False)
         self._enter(HOLD)
+
+    def _discard(self, reason: str) -> None:
+        """Laufenden Einzelclip verwerfen; er bleibt in der Warteschlange und kommt erneut."""
+        self.counts["discarded"] += 1
+        self._message = (f"Clip verworfen – {reason}", False)
+        log.info("Clip verworfen (%s): %s", reason, self.current.label)
+        self._reset_buffers()
 
     def _enter(self, state: str) -> None:
         self.state = state
@@ -309,7 +317,7 @@ class Collector:
         if not cal_done:
             self._enter(CALIBRATE)
             return
-        if status != "ok":
+        if status != "ok" or self._hand_up:  # erst mit gesenkter Hand weiter
             self._ok_since = None
             return
         self._ok_since = self._ok_since if self._ok_since is not None else t
@@ -318,8 +326,11 @@ class Collector:
             self._enter(COUNTDOWN)
 
     def _on_countdown(self, t, pose, status, cal_done, left, loco) -> None:
-        if left:
-            self._message = ("Pausiert – bitte zurück ins Bild", False)
+        if left or (self._hand_up and self.mode == "clips"):
+            self._message = (
+                "Pausiert – bitte zurück ins Bild" if left else "Hand runter, ruhig stehen",
+                False,
+            )
             self._enter(WAIT_READY)
             return
         duration = float(self.protocol.get("countdown_s", 2.0))
@@ -335,10 +346,17 @@ class Collector:
 
     def _on_record(self, t, pose, status, cal_done, left, loco) -> None:
         if left and self.mode == "clips":
-            self.counts["discarded"] += 1
-            self._message = ("Clip verworfen – Person hat das Bild verlassen", False)
-            log.info("Clip verworfen (Person weg): %s", self.current.label)
-            self._reset_buffers()
+            self._discard("Person hat das Bild verlassen")
+            self._enter(WAIT_READY)
+            return
+        # Hand über dem Kopf gehört nicht in einen Einzelclip: im Pre-Roll sofort verwerfen,
+        # nach LOS ab hand_up_discard_s (ein kurzer Armschwung beim Sprung bleibt erlaubt)
+        if (
+            self.mode == "clips"
+            and self._hand_up
+            and (self._go_frame < 0 or t - self._hand_since >= self.cfg.hand_up_discard_s)
+        ):
+            self._discard("Hand über dem Kopf")
             self._enter(WAIT_READY)
             return
         self._append(pose, t, loco)
@@ -624,7 +642,7 @@ class Collector:
             "gesture": self.cfg.gesture,
             "gesture_progress": (
                 min(1.0, (t - self._hand_since) / max(self.cfg.gesture_hold_s, 1e-6))
-                if self._hand_since is not None and not self._hand_latched
+                if self.cfg.gesture and self._hand_since is not None and not self._hand_latched
                 else 0.0
             ),
         }
