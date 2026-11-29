@@ -278,7 +278,6 @@ def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
     if chk.get("summary"):
         lines = [("CHECK FERTIG", 2.0, GREEN, 3)]
         lines += [(t, 1.2, WHITE, 2) for t in chk["summary"]]
-        lines.append(("Fenster mit Esc schließen", 0.7, GREY, 1))
         _panel_text(g, lines, w / 2, h * 0.28, s)
         return
     lines = [

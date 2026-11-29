@@ -9,11 +9,8 @@ Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Da
 ## Kurzanleitung
 
 ```powershell
-# Geführter Live-Check: Anweisung + Zähler im Bild (Lehnen vor/zurück, kurz/halten, Ruhe)
-uv run python main.py --app check --camera_side left                       # Kamera rechts: right
-
-# Live testen (FPS im HUD ≥ 25)
-uv run python main.py --camera_side left                                       # Kamera links von dir (sonst right)
+# Live mit geführtem Check im Bild (Anweisung + Zähler); Kamera links von dir: left, rechts: right
+uv run python main.py --camera_side left
 uv run python main.py --mode record --recorder.file record/lehnen.pickle   # mit Aufzeichnung
 uv run python main.py --mode replay --recorder.file record/lehnen.pickle   # Replay (Menü Canvas → Locomotion)
 

@@ -30,7 +30,8 @@ class LocomotionModule(Module):
         self._last_ts: int | None = None
         self._cal_count = -1
         self._prev: dict = {}
-        self.check: LeanCheck | None = None  # --app check: geführter Live-Check
+        self.check: LeanCheck | None = None  # geführter Check in der Live-Ansicht
+        self._check_done_t: float | None = None
         self.beeper = Beeper(False)
 
     def start(self, data: dict) -> dict:
@@ -45,7 +46,7 @@ class LocomotionModule(Module):
             "new": False,
         }
         cfg = data["config"]
-        if cfg_get(cfg, "app") == "check":
+        if cfg_get(cfg, "app", "live") == "live":
             self.check = LeanCheck.load(cfg_get(cfg, "check.protocol", "protocols/check.yml"))
             self.beeper = Beeper(bool(cfg_get(cfg, "collect.beep", True)))
             self._prev["check"] = self.check.status()
@@ -94,7 +95,10 @@ class LocomotionModule(Module):
                 self.beeper.beep(1200, 120, times=3 if self.check.finished else 1)
             if self.check.finished and not was_finished:
                 self.ctrl.reset()
-            loc["check"] = self.check.status(t_s)
+                self._check_done_t = t_s
+            # Zusammenfassung 8 s zeigen, danach normale Live-Ansicht
+            if self._check_done_t is None or t_s - self._check_done_t < 8.0:
+                loc["check"] = self.check.status(t_s)
         self._prev = loc
         return {"locomotion": loc}
 

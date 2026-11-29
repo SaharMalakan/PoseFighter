@@ -1,4 +1,4 @@
-# Geführter Live-Check der Laufsteuerung (--app check). Zählt nur, was der HeadLeanController
+# Geführter Check der Laufsteuerung (läuft in der Live-Ansicht). Zählt nur, was der HeadLeanController
 # meldet: tap = Klick, hold = Halten (direction: 1 vor, -1 zurück), quiet = nichts darf auslösen.
 name: check
 steps:
