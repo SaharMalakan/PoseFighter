@@ -1,0 +1,14 @@
+path,clip_id,participant,session_id,mode,label,variant,n_frames,duration_s,fps,valid_ratio,mean_key_visibility,status,review_status
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0000_block.npz,P00_20261129-181935_basis_0000_block,P00,20261129-181935_basis,clip,block,,25,3.139,7.65,1.0,0.905,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0001_idle.npz,P00_20261129-181935_basis_0001_idle,P00,20261129-181935_basis,clip,idle,,31,4.041,7.42,1.0,0.91,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0002_crouch.npz,P00_20261129-181935_basis_0002_crouch,P00,20261129-181935_basis,clip,crouch,,34,3.031,10.89,1.0,0.869,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0003_crouch.npz,P00_20261129-181935_basis_0003_crouch,P00,20261129-181935_basis,clip,crouch,,34,3.035,10.87,1.0,0.876,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0004_idle.npz,P00_20261129-181935_basis_0004_idle,P00,20261129-181935_basis,clip,idle,,45,4.092,10.75,1.0,0.921,auto_rejected,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0005_idle.npz,P00_20261129-181935_basis_0005_idle,P00,20261129-181935_basis,clip,idle,,29,4.094,6.84,1.0,0.893,auto_rejected,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0006_idle.npz,P00_20261129-181935_basis_0006_idle,P00,20261129-181935_basis,clip,idle,,45,4.027,10.93,1.0,0.891,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0007_lean_back_tap.npz,P00_20261129-181935_basis_0007_lean_back_tap,P00,20261129-181935_basis,clip,lean,back_tap,32,3.528,8.79,1.0,0.915,auto_rejected,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0008_lean_back_tap.npz,P00_20261129-181935_basis_0008_lean_back_tap,P00,20261129-181935_basis,clip,lean,back_tap,24,3.666,6.27,1.0,0.922,auto_rejected,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0009_lean_back_tap.npz,P00_20261129-181935_basis_0009_lean_back_tap,P00,20261129-181935_basis,clip,lean,back_tap,41,3.567,11.22,1.0,0.925,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0010_jump.npz,P00_20261129-181935_basis_0010_jump,P00,20261129-181935_basis,clip,jump,,36,3.064,11.42,1.0,0.926,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0011_kick_left.npz,P00_20261129-181935_basis_0011_kick_left,P00,20261129-181935_basis,clip,kick,left,20,3.099,6.13,1.0,0.942,ok,pending
+data/raw/P00/20261129-181935_basis/P00_20261129-181935_basis_0012_block.npz,P00_20261129-181935_basis_0012_block,P00,20261129-181935_basis,clip,block,,22,3.0,7.0,0.955,0.925,ok,pending

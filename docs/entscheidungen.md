@@ -291,3 +291,7 @@ Mit `camera.mjpg: true` (DSHOW) lieferte die integrierte Kamera YUY2 mit ~1 FPS 
 **Nachtrag:** Kein eigenes `--app check` mehr – der geführte Check läuft automatisch in der Live-Ansicht (`uv run python main.py --camera_side left|right`), die Zusammenfassung bleibt 8 s stehen, danach normale Live-Ansicht. Ein Befehl statt zwei.
 
 **Nachtrag (Entscheidung der Person):** Echte Lehnungen dauerten 1,1–2 s; ein Klick verlangt Rückkehr nach `hold_after_s` 0,3 s, erst ab ~1,3 s wäre die Hälfte ein Klick (Laufen beim Halten dann zu träge). Daher zählt im Check-Schritt `lean` („3× nach vorne lehnen“) jedes Lehnen in die richtige Richtung, ob Klick oder Halten – im Spiel bewegt beides die Figur. Steuerung unverändert; Hinweis „zu lange gelehnt“ wieder entfernt.
+
+## 2026-11-29 – Aufnahme langsamer
+
+`basis.yml`: `countdown_s` 2 → 5 s (Anweisung groß im Bild), `pause_between_s` 1 → 2 s. Bei der ersten echten Test-Aufnahme reichte die Zeit nicht zum Lesen. Eine volle basis-Session (86 Clips) dauert dadurch ca. 6 min länger.
