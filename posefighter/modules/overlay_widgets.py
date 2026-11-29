@@ -176,6 +176,8 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
     title = col.get("title", "")
     sub = col.get("subtitle", "")
     head = f"{title} – {sub}" if sub else title
+    if head and col.get("mode") == "clips" and col.get("class_count"):
+        head = f"{head} · {col['class_count']}"  # z. B. „SCHLAG – rechte Hand · 3/16“
     message = col.get("message", "")
     msg_color = GREEN if col.get("message_ok", True) else ORANGE
 
@@ -267,6 +269,27 @@ def draw_collector(g, col: dict, size: tuple[int, int]) -> None:
         ]
         lines.append(("Fenster mit Esc schließen", 0.7, GREY, 1))
         _panel_text(g, lines, cx, h * 0.28, s)
+
+
+def draw_check(g, chk: dict, size: tuple[int, int]) -> None:
+    """Geführter Live-Check: Anweisung und Zähler groß, am Ende die Zusammenfassung."""
+    w, h = size
+    s = h / 720.0
+    if chk.get("summary"):
+        lines = [("CHECK FERTIG", 2.0, GREEN, 3)]
+        lines += [(t, 1.2, WHITE, 2) for t in chk["summary"]]
+        lines.append(("Fenster mit Esc schließen", 0.7, GREY, 1))
+        _panel_text(g, lines, w / 2, h * 0.28, s)
+        return
+    lines = [
+        (f"Schritt {chk.get('step', 1)}/{chk.get('steps', 1)}", 0.8, WHITE, 2),
+        (chk.get("text", ""), 1.6, YELLOW, 3),
+    ]
+    if chk.get("counter"):
+        lines.append((chk["counter"], 2.6, WHITE, 3))
+    if chk.get("false"):
+        lines.append((f"Fehlauslösungen: {chk['false']}", 0.8, ORANGE, 2))
+    _panel_text(g, lines, w / 2, h * 0.25, s)
 
 
 # ------------------------------------------------------------------------------------------

@@ -234,3 +234,12 @@ def test_gesture_start_and_stop(tmp_path):
     i = _run(col, 45, start=i, pose_fn=pose_fn)
     _run(col, 30 * 40, start=i, pose_fn=pose_fn)
     assert col.finished and col.counts["ok"] == 4
+
+
+def test_status_has_counter_per_class(tmp_path):
+    col = _collector(tmp_path, SMALL, done_hold_s=0.5, ready_s=0.3)
+    assert col.status()["class_count"] == "1/2"  # erster Schlag von 2
+    i = 0
+    while col.counts["ok"] < 1:
+        i = _run(col, 1, start=i)
+    assert col.current.label == "punch" and col.status()["class_count"] == "2/2"

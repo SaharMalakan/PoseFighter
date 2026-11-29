@@ -256,3 +256,35 @@ def test_synthetic_lean_amount_matches_offset(yaw):
     m = ext.measure(lm, True, 0, (1280, 720))
     f = ext.features(lm, m, 0, (1280, 720))
     assert f["head_offset"] == pytest.approx(-0.4, abs=0.03)
+
+
+def _check_run(chk, events):
+    """Synthetische ``locomotion``-Signale: (t_s, dict) nacheinander, gibt die Pieptöne zurück."""
+    return [t for t, loco in events if chk.update(t, {"state": "neutral", **loco})]
+
+
+def test_lean_check_counts_steps_and_false_triggers():
+    from posefighter.core.locomotion import LeanCheck
+
+    chk = LeanCheck.load("protocols/check.yml")
+    assert [s.kind for s in chk.steps] == ["calibrate", "tap", "tap", "hold", "hold", "quiet"]
+    assert not chk.update(0.0, {"state": "calibrating"})
+    tap_f, tap_b = {"event": "tap", "move_tap": 1}, {"event": "tap", "move_tap": -1}
+    beeps = _check_run(chk, [(0.1, {})])  # kalibriert → Schritt 2
+    assert beeps == [0.1] and chk.status()["counter"] == "0/3"
+    _check_run(chk, [(1.0, tap_f), (2.0, tap_b), (3.0, tap_f)])  # zurück = Fehlauslösung
+    assert chk.status()["counter"] == "2/3" and chk.status()["false"] == 1
+    assert _check_run(chk, [(4.0, tap_f)]) == [4.0]  # 3/3 → Piep, nächster Schritt
+    _check_run(chk, [(5.0 + i, tap_b) for i in range(3)])
+    # Halten vor: zu früh losgelassen zählt nicht, 2 s gehalten zählt
+    hold = {"event": "hold_start", "direction": 1, "state": "hold"}
+    _check_run(chk, [(10.0, hold), (11.0, {"state": "hold", "lean_duration_s": 1.0}),
+                     (11.1, {"event": "hold_end"})])  # fmt: skip
+    assert chk.status()["counter"] == "0/1"
+    assert _check_run(chk, [(12.0, hold), (14.0, {"state": "hold", "lean_duration_s": 2.0})])
+    _check_run(chk, [(15.0, {**hold, "direction": -1}), (17.0, {"lean_duration_s": 2.1})])
+    assert chk.step.kind == "quiet"
+    _check_run(chk, [(18.0, tap_f), (21.9, {})])  # Klick im Ruhe-Schritt = Fehlauslösung
+    assert not chk.finished
+    assert _check_run(chk, [(22.1, {})]) and chk.finished
+    assert chk.status()["summary"] == ["Erkannt 8/8", "Fehlauslösungen 2"]

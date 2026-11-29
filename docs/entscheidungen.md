@@ -281,3 +281,7 @@ Ohne Person vor der Kamera wurden die Profil-Risiken mit **echten Fotos und Vide
 Mit `camera.mjpg: true` (DSHOW) lieferte die integrierte Kamera YUY2 mit ~1 FPS und schwarzem Bild („KEINE PERSON“). `--camera.mjpg false` und `--camera.backend msmf` liefern beide ein Bild mit ~30 FPS. Standard jetzt `mjpg: false` (DSHOW bleibt, 1280×720 YUY2 @ 30 FPS gemessen). Unabhängig von `camera_side`.
 
 **Nachtrag:** Auch ohne MJPG fiel DSHOW später wieder auf ~1 FPS/schwarz zurück, MSMF lief. Standard jetzt `camera.backend: msmf` (Befehle brauchen nur noch `--camera_side left|right`).
+
+## 2026-11-29 – Geführter Live-Check, Zähler pro Klasse
+
+`--app check` zeigt Schritt für Schritt aus `protocols/check.yml` (kalibrieren, 3× kurz vor, 3× kurz zurück, je 1× 2 s halten, 5 s Ruhe) groß die Anweisung und einen Zähler, piept bei Erreichen und fasst am Ende zusammen (erkannt / Fehlauslösungen). Keine neue Erkennung: `LeanCheck` (in `core/locomotion.py`) zählt nur die Ereignisse des `HeadLeanController` (`tap`, `hold_start` + `lean_duration_s`); andere Klicks/Halte-Starts nach der Kalibrierung zählen als Fehlauslösung. Läuft im vorhandenen `LocomotionModule` statt in einem neuen Modul (weniger Code). Aufnahme-HUD: Anweisung und Gesamtfortschritt gab es schon, ergänzt ist nur der Zähler pro Klasse („SCHLAG – rechte Hand · 3/16“). Alle Startbefehle per Replay und die Kamera (MSMF, 29,7 FPS) geprüft.
