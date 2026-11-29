@@ -9,17 +9,24 @@ das Netz sieht dasselbe, egal ob die Kamera 16 oder 30 FPS liefert.
 
 from __future__ import annotations
 
+import ctypes
 import json
+import logging
+import threading
+import time
 from collections import deque
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import torch
 from torch import nn
 
 from posefighter.core.landmarks import JOINT_SETS, NAMES
+
+log = logging.getLogger(__name__)
 
 WINDOW_S = 0.5  # Länge des Fensters vor dem aktuellen Frame
 WINDOW_POINTS = 16  # Stützstellen im Fenster (gleichabständig, letzte = aktueller Zeitpunkt)
@@ -181,3 +188,406 @@ class ActionClassifier:
             "probs": {c: float(v) for c, v in zip(self.classes, p, strict=True)},
             "valid_ratio": float(m.mean()),
         }
+
+
+# ------------------------------------------------------------------------------------------
+# Teil C: Spielsteuerung per Tastatur (SendInput mit Scancodes), nur --app play
+# ------------------------------------------------------------------------------------------
+
+IMPULSE_ACTIONS = ("punch", "kick", "jump", "special")  # einmal auslösen, dann Sperre
+HOLD_ACTIONS = ("crouch", "block")  # halten, solange erkannt
+LOGICAL_KEYS = ("up", "down", "forward", "back", "punch", "kick")
+
+_LETTER_ROWS = (("qwertyuiop", 0x10), ("asdfghjkl", 0x1E), ("zxcvbnm", 0x2C))
+_NUMPAD = (0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49)  # num0 … num9
+# Scancode-Set 1 nach US-Position (auf deutscher Tastatur sind y und z vertauscht → meiden)
+SCANCODES: dict[str, tuple[int, bool]] = {
+    **{ch: (base + i, False) for row, base in _LETTER_ROWS for i, ch in enumerate(row)},
+    **{d: (0x02 + i, False) for i, d in enumerate("1234567890")},
+    **{f"num{d}": (sc, False) for d, sc in zip("0123456789", _NUMPAD, strict=True)},
+    "up": (0x48, True),
+    "down": (0x50, True),
+    "left": (0x4B, True),
+    "right": (0x4D, True),
+    "space": (0x39, False),
+    "enter": (0x1C, False),
+    "lshift": (0x2A, False),
+    "rshift": (0x36, False),
+    "lctrl": (0x1D, False),
+    "lalt": (0x38, False),
+    "comma": (0x33, False),
+    "period": (0x34, False),
+}
+DEFAULT_KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "punch": "s",
+                "kick": "x"}  # fmt: skip
+
+
+class _KeybdInput(ctypes.Structure):
+    _fields_ = [
+        ("wVk", ctypes.c_ushort),
+        ("wScan", ctypes.c_ushort),
+        ("dwFlags", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _MouseInput(ctypes.Structure):  # nur für die Größe der Union (INPUT = 40 Byte auf x64)
+    _fields_ = [
+        ("dx", ctypes.c_long),
+        ("dy", ctypes.c_long),
+        ("mouseData", ctypes.c_ulong),
+        ("dwFlags", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = [("ki", _KeybdInput), ("mi", _MouseInput)]
+
+
+class _Input(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = [("type", ctypes.c_ulong), ("u", _InputUnion)]
+
+
+class KeyboardSender:
+    """Echte Tastendrücke per ``SendInput`` mit Scancodes (DirectInput-Spiele lesen Scancodes).
+    Gehen an das Fenster im Vordergrund; die echte Tastatur bleibt nutzbar."""
+
+    def __init__(self) -> None:
+        self._user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        self._warned = False
+
+    def send(self, changes: Sequence[tuple[str, bool]]) -> None:
+        arr = (_Input * len(changes))()
+        for item, (name, down) in zip(arr, changes, strict=True):
+            scan, ext = SCANCODES[name]
+            item.type = 1  # INPUT_KEYBOARD
+            item.ki.wScan = scan
+            item.ki.dwFlags = 0x0008 | (0x0001 if ext else 0) | (0 if down else 0x0002)
+        sent = self._user32.SendInput(len(changes), arr, ctypes.sizeof(_Input))
+        if sent != len(changes) and not self._warned:
+            self._warned = True
+            log.warning(
+                "SendInput: %d von %d Tasten gesendet (Spiel als Admin?)", sent, len(changes)
+            )
+
+
+class KeyOutput:
+    """Gewünschte Tasten → Drücken/Loslassen: Halte-Tasten (:meth:`set_hold`) plus ablaufende
+    Folgen (:meth:`play`: Tippen, Hadouken). Ein Thread ruft :meth:`tick` alle ~2 ms auf; jeder
+    Schritt einer Folge steht mindestens seine Dauer an (auch wenn ein Tick spät kommt).
+    Wachhund: ``watchdog_s`` ohne ``set_hold`` (Kamera/Pipeline steht) → alles los.
+    Tests rufen ``tick`` selbst mit einer Test-Uhr auf."""
+
+    def __init__(self, sender: Any, watchdog_s: float = 0.4, clock=time.perf_counter) -> None:
+        self.sender = sender
+        self.watchdog_s = float(watchdog_s)
+        self.clock = clock
+        self.pressed: set[str] = set()
+        self.latency_ms: float | None = None  # Capture → erste gesendete Taste (letztes Ereignis)
+        self._hold: set[str] = set()
+        self._seqs: list[dict[str, Any]] = []
+        self._fed = -np.inf
+        self._src: int | None = None
+        self._lock = threading.Lock()
+        self._running = False
+        self._thread: threading.Thread | None = None
+
+    def set_hold(self, keys: set[str], src_ts_ns: int | None = None) -> None:
+        with self._lock:
+            if src_ts_ns and set(keys) - self.pressed:
+                self._src = src_ts_ns
+            self._hold = set(keys)
+            self._fed = self.clock()
+            self._apply(self._target(self._fed))
+
+    def play(
+        self,
+        steps: Sequence[tuple[float, set[str]]],
+        exclusive: bool = False,
+        src_ts_ns: int | None = None,
+    ) -> None:
+        """Folge ``[(Dauer_ms, Tasten), …]``; ``exclusive``: Halte-Tasten solange aussetzen."""
+        with self._lock:
+            now = self.clock()
+            seq: dict[str, Any] = {
+                "steps": [(d / 1000.0, frozenset(k)) for d, k in steps],
+                "i": 0,
+                "exclusive": exclusive,
+            }
+            seq["t_next"] = now + seq["steps"][0][0]
+            self._seqs.append(seq)
+            self._src = src_ts_ns or self._src
+            self._apply(self._target(now))
+
+    def tick(self, now: float | None = None) -> None:
+        with self._lock:
+            self._apply(self._target(self.clock() if now is None else now))
+
+    def clear(self) -> None:
+        """Alle Tasten sofort los (Fokusverlust, Pause, Seitenwechsel, keine Person)."""
+        with self._lock:
+            self._hold.clear()
+            self._seqs.clear()
+            self._apply(set())
+
+    def _target(self, now: float) -> set[str]:
+        if now - self._fed > self.watchdog_s:
+            self._hold.clear()
+            self._seqs.clear()
+        keys: set[str] = set()
+        exclusive = False
+        alive = []
+        for seq in self._seqs:
+            if now >= seq["t_next"]:  # höchstens ein Schritt pro Tick weiter
+                seq["i"] += 1
+                if seq["i"] >= len(seq["steps"]):
+                    continue
+                seq["t_next"] = now + seq["steps"][seq["i"]][0]
+            alive.append(seq)
+            keys |= seq["steps"][seq["i"]][1]
+            exclusive |= seq["exclusive"]
+        self._seqs = alive
+        return keys if exclusive else keys | self._hold
+
+    def _apply(self, target: set[str]) -> None:
+        down, up = sorted(target - self.pressed), sorted(self.pressed - target)
+        if not down and not up:
+            return
+        try:
+            self.sender.send([(k, False) for k in up] + [(k, True) for k in down])
+        finally:
+            self.pressed = set(target)
+        if down and self._src:
+            self.latency_ms = (time.perf_counter_ns() - self._src) / 1e6
+            self._src = None
+
+    def start(self) -> None:
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, name="keys", daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while self._running:
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Tastenausgabe")
+            time.sleep(0.002)
+
+    def close(self) -> None:
+        self._running = False
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout=0.5)
+        self.clear()
+
+
+@dataclass
+class ActionEventConfig:
+    impulse_threshold: float = 0.7  # Impuls: p über der Schwelle …
+    impulse_frames: int = 2  # … so viele Frames hintereinander → einmal auslösen
+    lock_s: float = 0.3  # danach Sperre pro Klasse
+    hold_on: float = 0.5  # Halten an über hold_on, aus erst unter hold_off (Hysterese)
+    hold_off: float = 0.35
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any] | None) -> ActionEventConfig:
+        return cls(**{k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__})
+
+
+class ActionEvents:
+    """Netz-Ausgabe pro Frame (nach :func:`resolve_action`) → Impulse und Halte-Aktionen.
+
+    Impuls (punch, kick, jump, special): aufgelöste Aktion mit ``p > impulse_threshold`` in
+    ``impulse_frames`` Frames hintereinander → einmal; erneut erst, wenn die Aktion abgerissen
+    ist und ``lock_s`` vorbei sind. Halten (crouch, block): Wahrscheinlichkeit der Klasse mit
+    Hysterese. idle/lean: nichts (Laufen kommt aus der Lean-Regel)."""
+
+    def __init__(self, cfg: ActionEventConfig | None = None) -> None:
+        self.cfg = cfg or ActionEventConfig()
+        self.reset()
+
+    def reset(self) -> None:
+        self._count = dict.fromkeys(IMPULSE_ACTIONS, 0)
+        self._armed = dict.fromkeys(IMPULSE_ACTIONS, True)
+        self._lock_until = dict.fromkeys(IMPULSE_ACTIONS, -np.inf)
+        self.holds: set[str] = set()
+
+    def update(self, t_s: float, act: Mapping[str, Any]) -> list[str]:
+        c = self.cfg
+        action = act.get("action", act.get("label"))
+        p = float(act.get("prob", 0.0))
+        if action == "special" and act.get("label") not in ("special", "punch"):
+            p = 1.0  # Regel-Stoß in gedrehter Haltung (resolve_action mit push)
+        fired = []
+        for a in IMPULSE_ACTIONS:
+            if action == a and p > c.impulse_threshold:
+                self._count[a] += 1
+                ready = self._armed[a] and t_s >= self._lock_until[a]
+                if self._count[a] >= c.impulse_frames and ready:
+                    fired.append(a)
+                    self._armed[a] = False
+                    self._lock_until[a] = t_s + c.lock_s
+            else:
+                self._count[a] = 0
+                self._armed[a] = True
+        probs = act.get("probs") or {}
+        for a in HOLD_ACTIONS:
+            pa = float(probs.get(a, 0.0))
+            if a in self.holds and pa <= c.hold_off:
+                self.holds.discard(a)
+            elif a not in self.holds and pa > c.hold_on:
+                self.holds.add(a)
+        return fired
+
+
+class GameController:
+    """Aktionen + Laufen → Spieltasten. „vor“ = zum Gegner: Spielerseite links → vor = rechts
+    (F8 schaltet um); Block = zurück halten, Ducken = runter halten (beides = runter+zurück).
+    Tasten nur, wenn nicht pausiert (F9), das Spiel vorne ist und eine kalibrierte Person im
+    Bild steht – sonst sofort alles los."""
+
+    def __init__(
+        self, keys_cfg: Mapping[str, Any] | None, actions_cfg: Mapping[str, Any] | None, output
+    ) -> None:
+        k = dict(keys_cfg or {})
+        self.keys = {name: str(k.get(name, d)).lower() for name, d in DEFAULT_KEYS.items()}
+        bad = [v for v in self.keys.values() if v not in SCANCODES]
+        if bad:
+            raise ValueError(f"Unbekannte Tasten in keys: {bad} (erlaubt: {sorted(SCANCODES)})")
+        self.side = str(k.get("player_side", "left"))
+        self.tap_ms = float(k.get("tap_ms", 60))
+        self.jump_ms = float(k.get("jump_ms", 100))
+        self.step_ms = float(k.get("step_ms", 33))
+        default_steps = [["down"], ["down", "forward"], ["forward", "punch"]]
+        self.special_steps = [list(s) for s in k.get("special_steps", default_steps)]
+        bad = [n for s in self.special_steps for n in s if n not in LOGICAL_KEYS]
+        if bad:
+            raise ValueError(f"Unbekannte Namen in keys.special_steps: {bad} ({LOGICAL_KEYS})")
+        self.events = ActionEvents(ActionEventConfig.from_dict(actions_cfg))
+        self.output = output
+        self.paused = False
+        self.last_event: str | None = None
+
+    def phys(self, logical: str) -> str:
+        if logical in ("forward", "back"):
+            right = (logical == "forward") == (self.side == "left")
+            logical = "right" if right else "left"
+        return self.keys[logical]
+
+    def toggle_side(self) -> None:
+        self.side = "right" if self.side == "left" else "left"
+        self.release()
+
+    def toggle_pause(self) -> None:
+        self.paused = not self.paused
+        self.release()
+
+    def release(self) -> None:
+        self.events.reset()
+        self.output.clear()
+
+    def sequence(self, action: str) -> list[tuple[float, set[str]]]:
+        """Tastenfolge eines Impulses; beim Projektil jeder Schritt ``step_ms``, der letzte
+        (mit Schlag) ``tap_ms``."""
+        if action == "special":
+            n = len(self.special_steps)
+            return [
+                (self.tap_ms if i == n - 1 else self.step_ms, {self.phys(x) for x in s})
+                for i, s in enumerate(self.special_steps)
+            ]
+        if action == "jump":
+            return [(self.jump_ms, {self.phys("up")})]
+        return [(self.tap_ms, {self.phys(action)})]
+
+    def update(
+        self,
+        t_s: float,
+        act: Mapping[str, Any] | None,
+        move_hold: int,
+        person_ok: bool,
+        focused: bool,
+        src_ts_ns: int | None = None,
+    ) -> dict[str, Any]:
+        active = not self.paused and focused and person_ok and act is not None
+        if not active:
+            self.release()
+        else:
+            fired = self.events.update(t_s, act)
+            holds = self.events.holds
+            logical = set()
+            if "block" in holds or move_hold < 0:
+                logical.add("back")  # Block hat Vorrang vor „vor“
+            elif move_hold > 0:
+                logical.add("forward")
+            if "crouch" in holds:
+                logical.add("down")
+            self.output.set_hold({self.phys(x) for x in logical}, src_ts_ns)
+            for a in fired:
+                self.output.play(self.sequence(a), exclusive=a == "special", src_ts_ns=src_ts_ns)
+                self.last_event = a
+        return {
+            "side": self.side,
+            "paused": self.paused,
+            "focused": focused,
+            "active": active,
+            "keys": sorted(self.output.pressed),
+            "event": self.last_event,
+            "latency_ms": self.output.latency_ms,
+        }
+
+
+class Hotkeys:
+    """Globale Tasten per ``RegisterHotKey`` (wirken auch, wenn das Spiel vorne ist; das Spiel
+    sieht sie nicht): F8 Seite, F9 Pause. Eigener Thread mit Nachrichtenschleife."""
+
+    VK: ClassVar[dict[str, int]] = {"f8": 0x77, "f9": 0x78}
+
+    def __init__(self, names: Sequence[str] = ("f8", "f9")) -> None:
+        self.names = list(names)
+        self._hits: deque[str] = deque()
+        self._tid: int | None = None
+        self._thread = threading.Thread(target=self._run, name="hotkeys", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        self._tid = ctypes.windll.kernel32.GetCurrentThreadId()  # type: ignore[attr-defined]
+        for i, name in enumerate(self.names, 1):
+            if not user32.RegisterHotKey(None, i, 0x4000, self.VK[name]):  # MOD_NOREPEAT
+                log.warning("Hotkey %s ist schon belegt (anderes Programm)", name.upper())
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == 0x0312:  # WM_HOTKEY
+                self._hits.append(self.names[msg.wParam - 1])
+        for i in range(1, len(self.names) + 1):
+            user32.UnregisterHotKey(None, i)
+
+    def poll(self) -> list[str]:
+        out = []
+        while self._hits:
+            out.append(self._hits.popleft())
+        return out
+
+    def stop(self) -> None:
+        if self._tid:
+            user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+            user32.PostThreadMessageW(self._tid, 0x0012, 0, 0)  # WM_QUIT
+
+
+def foreground_title() -> str:
+    """Titel des Fensters im Vordergrund (dorthin gehen die Tasten)."""
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    user32.GetWindowTextW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int)
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(hwnd, buf, 256)
+    return buf.value

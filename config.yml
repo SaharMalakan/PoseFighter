@@ -3,7 +3,7 @@
 # (nur Argumente, die in main.py registriert sind). Relative Pfade gelten ab dem Projektordner.
 
 applicationame: PoseFighter   # (sic) SignalHub liest diesen Schlüssel – nur als QSettings-Name, nicht als Fenstertitel
-app: live                     # live (mit geführtem Check im Bild) | collect
+app: live                     # live (mit geführtem Check im Bild) | collect | play (Tasten fürs Spiel)
 mode: none                    # none | record | replay (SignalHub)
 engine:
   speed: 5                    # 5 = "Realtime" (QTimer 1 ms); die Kamera taktet die Pipeline
@@ -145,9 +145,33 @@ collect:
   gesture_hold_s: 1.0
   gesture_margin: 0.4         # Handgelenk so viele Rumpflängen über der Nase (Block bleibt darunter)
 
-action:                       # Aktionsnetz live (Teil 2/3): erkannte Aktion groß im Bild, ohne Tasten
+action:                       # Aktionsnetz live (Teil 2/3): erkannte Aktion groß im Bild (Tasten nur mit --app play)
   model: models/action        # model.json + model.pt aus posefighter.train; fehlt es → ohne Erkennung
   show: true
+
+keys:                         # --app play (Teil C): Tasten fürs Spiel per SendInput (Scancodes); Belegung wie im
+                              # Stadium-Menü. Namen: a–z, 0–9, num0–num9, up/down/left/right, space, enter,
+                              # lshift, rshift, lctrl, lalt, comma, period (US-Position: y/z auf QWERTZ vertauscht)
+  window_title: "Capcom Arcade 2nd Stadium"  # Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
+  player_side: left           # meine Figur startet links (vor = rechts); F8 schaltet um, F9 = Pause
+  up: up
+  down: down
+  left: left
+  right: right
+  punch: s                    # mittlerer Schlag (Platzhalter, mit Stadium-Belegung abgleichen)
+  kick: x                     # mittlerer Tritt (Platzhalter)
+  tap_ms: 60                  # Schlag/Tritt antippen
+  jump_ms: 100                # hoch antippen
+  step_ms: 33                 # Projektil: Dauer je Schritt (der letzte mit Schlag: tap_ms)
+  special_steps: [[down], [down, forward], [forward, punch]]   # Hadouken ↓ ↘ → + Schlag
+  watchdog_s: 0.4             # so lange kein neues Kamerabild → alle Tasten los
+
+actions:                      # --app play: Netz-Ausgabe → Tastendrücke
+  impulse_threshold: 0.7      # Schlag/Tritt/Sprung/Projektil: p über der Schwelle …
+  impulse_frames: 2           # … in so vielen Frames hintereinander → einmal auslösen
+  lock_s: 0.3                 # danach Sperre pro Klasse
+  hold_on: 0.5                # Ducken/Block halten ab p > hold_on …
+  hold_off: 0.35              # … bis p ≤ hold_off (Hysterese)
 
 train:
   min_fps: 15                # Clips mit geringerer Bildrate (alte Test-Sessions 6–10 FPS) auslassen

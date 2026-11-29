@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from posefighter.core.action import WINDOW_POINTS, feature_names, frame_features, make_window
 from posefighter.core.normalization import normalize_sequence
@@ -119,3 +120,137 @@ def test_velocity_window_and_live_classifier_match_offline(tmp_path):
     with torch.no_grad():
         p = torch.softmax(clf.net(torch.from_numpy(np.ascontiguousarray(x))), 1)[0].numpy()
     np.testing.assert_allclose(list(live["probs"].values()), p, atol=1e-5)
+
+
+# ------------------------------------------------------------------ Teil C: Spielsteuerung
+
+
+class FakeSender:
+    """Statt SendInput: merkt sich (Zeit, Taste, gedrückt)."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.events: list[tuple[float, str, bool]] = []
+
+    def send(self, changes):
+        self.events += [(self.clock(), k, d) for k, d in changes]
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "punch": "s", "kick": "x",
+        "tap_ms": 60, "jump_ms": 100, "step_ms": 33}  # fmt: skip
+
+
+def _game(**actions):
+    from posefighter.core.action import GameController, KeyOutput
+
+    clock = FakeClock()
+    sender = FakeSender(clock)
+    out = KeyOutput(sender, watchdog_s=0.4, clock=clock)
+    return GameController(KEYS, actions, out), out, sender, clock
+
+
+def _act(label, p=0.9, turned=False):
+    from posefighter.core.action import resolve_action
+
+    probs = {
+        c: 0.0 for c in ("idle", "lean", "jump", "crouch", "punch", "kick", "block", "special")
+    }
+    probs[label] = p
+    return {"label": label, "prob": p, "probs": probs, "action": resolve_action(label, turned)}
+
+
+def test_key_mapping_and_side_switch_releases_all():
+    game, out, _, _ = _game()
+    game.update(0.0, _act("idle"), move_hold=1, person_ok=True, focused=True)
+    assert out.pressed == {"right"}  # links stehend: vor = rechts
+    game.update(0.03, _act("block"), move_hold=1, person_ok=True, focused=True)
+    assert out.pressed == {"left"}  # Block = zurück, hat Vorrang vor „vor“
+    game.toggle_side()
+    assert out.pressed == set()  # F8: sofort alles los
+    game.update(0.06, _act("idle"), move_hold=1, person_ok=True, focused=True)
+    assert out.pressed == {"left"}  # rechts stehend: vor = links
+    game.update(0.09, _act("crouch"), move_hold=-1, person_ok=True, focused=True)
+    assert out.pressed == {"down", "right"}  # Ducken + zurück
+
+
+def test_release_all_on_focus_loss_pause_no_person_and_watchdog():
+    game, out, _, clock = _game()
+    for kw in ({"focused": False}, {"person_ok": False}):
+        game.update(0.0, _act("crouch"), move_hold=1, person_ok=True, focused=True)
+        assert out.pressed == {"down", "right"}
+        game.update(0.03, _act("crouch"), 1, **{"person_ok": True, "focused": True, **kw})
+        assert out.pressed == set()
+    game.toggle_pause()
+    game.update(0.06, _act("crouch"), move_hold=1, person_ok=True, focused=True)
+    assert out.pressed == set() and game.paused
+    game.toggle_pause()
+    game.update(0.09, _act("crouch"), move_hold=1, person_ok=True, focused=True)
+    clock.t = 0.5  # kein neues Bild mehr (Kamera weg) → Wachhund
+    out.tick()
+    assert out.pressed == set()
+
+
+def test_impulse_two_frames_once_then_lock():
+    game, out, sender, clock = _game(impulse_threshold=0.7, impulse_frames=2, lock_s=0.3)
+    game.update(0.00, _act("punch", 0.9), 0, True, True)
+    assert out.pressed == set()  # erst ein Frame
+    game.update(0.03, _act("punch", 0.9), 0, True, True)
+    assert out.pressed == {"s"}
+    for i in range(2, 10):  # Schlag bleibt erkannt → kein zweites Auslösen
+        clock.t = i * 0.03
+        game.update(clock.t, _act("punch", 0.9), 0, True, True)
+    assert [e for e in sender.events if e[2]] == [(0.0, "s", True)]
+    game.update(0.31, _act("idle"), 0, True, True)
+    game.update(0.33, _act("punch", 0.9), 0, True, True)
+    game.update(0.36, _act("punch", 0.9), 0, True, True)  # abgerissen + Sperre vorbei → neu
+    assert sum(1 for e in sender.events if e[2]) == 2
+    game.update(0.40, _act("kick", 0.6), 0, True, True)
+    game.update(0.43, _act("kick", 0.6), 0, True, True)  # unter der Schwelle
+    assert "x" not in out.pressed
+
+
+def test_projectile_sequence_timing_only_when_turned():
+    game, out, sender, clock = _game()
+    game.update(0.00, _act("punch", 0.9, turned=True), 0, True, True)  # gedreht: Schlag = Projektil
+    game.update(0.03, _act("punch", 0.9, turned=True), 0, True, True)
+    while clock.t < 0.3:
+        clock.t = round(clock.t + 0.002, 3)
+        game.output.set_hold(set())  # Bilder laufen weiter (Wachhund)
+        out.tick()
+    # ↓ (33 ms) → ↓+→ (33 ms) → → + Schlag (60 ms) → los
+    downs = [(t, k) for t, k, d in sender.events if d]
+    ups = [(t, k) for t, k, d in sender.events if not d]
+    assert [k for _, k in downs] == ["down", "right", "s"]
+    assert downs[1][0] == pytest.approx(0.034, abs=0.003)
+    assert downs[2][0] == pytest.approx(0.068, abs=0.005)
+    assert "down" in [k for t, k in ups if abs(t - downs[2][0]) < 1e-9]  # ↓ los, wenn Schlag
+    assert out.pressed == set() and max(t for t, _ in ups) < 0.2
+    game2, _, sender2, _ = _game()
+    for t in (0.0, 0.03, 0.06):
+        game2.update(t, _act("special", 0.95), 0, True, True)  # Profil: nie Projektil
+    assert sender2.events == []
+
+
+def test_hold_hysteresis():
+    from posefighter.core.action import ActionEvents
+
+    ev = ActionEvents()
+    for t, p, on in ((0, 0.45, False), (1, 0.55, True), (2, 0.4, True), (3, 0.34, False)):
+        a = _act("crouch", p)
+        ev.update(t, a)
+        assert ("crouch" in ev.holds) == on
+
+
+def test_unknown_key_name_raises():
+    from posefighter.core.action import GameController, KeyOutput
+
+    with pytest.raises(ValueError):
+        GameController({**KEYS, "punch": "ü"}, {}, KeyOutput(FakeSender(FakeClock())))

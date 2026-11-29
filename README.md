@@ -4,7 +4,7 @@ Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen 
 Eine normale Webcam steht seitlich zur Person (Profil) und erkennt per MediaPipe 33 Körperpunkte. Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen. Das Laufen vor/zurück steuert regelbasiert ein Vor-/Zurücklehnen des Oberkörpers („Head Lean“).
 Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
-**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Aktionsnetz mit echten Daten (P00, 2 Runden basis) trainiert; live zeigt es die erkannte Aktion groß im Bild (noch ohne Tasten). Teil 3 (Spielsteuerung, Demo auf der KI-Con am 11.01.2027) folgt.
+**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Aktionsnetz mit echten Daten (P00, 2 Runden basis) trainiert; live zeigt es die erkannte Aktion groß im Bild. Teil C: `--app play` steuert Street Fighter Alpha 3 (Capcom Arcade 2nd Stadium) per Tastendruck. Demo auf der KI-Con am 11.01.2027.
 
 ## Kurzanleitung
 
@@ -35,7 +35,17 @@ uv run python -m posefighter.dataset_index --raw data_synth/raw
 uv run python -m posefighter.train --data data_synth --eval
 ```
 
-Spielen kommt später dazu.
+## Spielen (Teil C)
+
+```powershell
+uv run python main.py --app play --camera_side left
+```
+
+- **Bildschirme** (Windows „Erweitern“, Win+P): Spiel auf den TV – Spielfenster anklicken, dann Win+Umschalt+Pfeil verschiebt es auf den anderen Bildschirm; danach im Spiel Vollbild/randlos. PoseFighter-Fenster auf den Laptop ziehen (die Position bleibt gespeichert).
+- **Spiel anklicken**, damit es im Vordergrund ist – nur dann gehen Tasten raus (sonst rote Warnung „SPIEL NICHT IM VORDERGRUND“). Die echte Tastatur bleibt nutzbar (Menüs, Figurenwahl).
+- **Belegung** in `config.yml` unter `keys:` wie im Stadium (Tastatur-Einstellungen); Schwellen unter `actions:`. Projektil-Timing: `keys.step_ms`.
+- **F8** Spielerseite links/rechts („vor“ = zum Gegner), **F9** Pose-Eingabe Pause/weiter (Menüs). Bei Fokusverlust, ohne Person, F8/F9 und Beenden lässt PoseFighter alle Tasten los.
+- Schlag/Tritt antippen, Sprung = hoch antippen, Ducken = runter halten, Block = zurück halten, Lehnen = laufen, gedreht + Stoß = Hadouken (↓ ↘ → + Schlag).
 
 ---
 
@@ -59,6 +69,7 @@ Hinweise: Nur Windows/AMD64 (MediaPipe hat keine ARM-Wheels). `pyproject.toml` e
 | Zweck | Befehl |
 |---|---|
 | Live-Ansicht (Skelett, HUD, Laufsteuerung) | `uv run python main.py` |
+| Spielen (Tasten ans Spiel) | `uv run python main.py --app play --camera_side left` |
 | Aufnahme Einzelclips | `uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/basis.yml --collect.notes "Raum A, Tageslicht, Hoodie, 3 m"` |
 | Kurze Test-Aufnahme | `… --app collect --collect.participant P00 --collect.reps_override 2` |
 | Aufnahme Sequenz (90 s, Cues) | `uv run python main.py --app collect --collect.participant P01 --collect.protocol protocols/sequenz.yml` |

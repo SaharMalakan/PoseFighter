@@ -2,6 +2,7 @@
 
 Beispiele:
     uv run python main.py                                   # --app live
+    uv run python main.py --app play --camera_side left     # Spiel per Pose (Tasten)
     uv run python main.py --app collect --collect.participant P01 \
         --collect.protocol protocols/basis.yml
     uv run python main.py --mode record --recorder.file record/test.pickle
@@ -45,7 +46,7 @@ def str2bool(value: str) -> bool:
 def build_parser() -> argparse.ArgumentParser:
     """Alle CLI-Argumente in Punktnotation. Default ist immer ``None`` = Wert aus config.yml."""
     p = argparse.ArgumentParser("PoseFighter", description=__doc__)
-    p.add_argument("--app", choices=["live", "collect"])
+    p.add_argument("--app", choices=["live", "collect", "play"])
     p.add_argument("--mode", choices=["none", "record", "replay"])
     p.add_argument("--camera_side", choices=["left", "right"], help="Kamera links/rechts von mir")
     p.add_argument("--recorder.file")
