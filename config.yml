@@ -171,8 +171,9 @@ keys:                         # --app play (Teil C): Tasten fürs Spiel per Send
   watchdog_s: 0.4             # so lange kein neues Kamerabild → alle Tasten los
 
 actions:                      # --app play: Netz-Ausgabe → Tastendrücke
-  impulse_threshold: 0.7      # Schlag/Tritt/Sprung/Projektil: p über der Schwelle …
-  impulse_frames: 2           # … in so vielen Frames hintereinander → einmal auslösen
+  impulse_threshold: 0.8      # Schlag/Tritt/Sprung/Projektil: p über der Schwelle …
+  impulse_frames: 1           # … in so vielen Frames hintereinander → einmal auslösen (bei ~12 FPS im
+                              # Spiel kostet jeder weitere Frame ~85 ms; Fehlauslösungen → 2 und 0.7)
   lock_s: 0.3                 # danach Sperre pro Klasse
   hold_on: 0.5                # Ducken/Block halten ab p > hold_on …
   hold_off: 0.35              # … bis p ≤ hold_off (Hysterese)
