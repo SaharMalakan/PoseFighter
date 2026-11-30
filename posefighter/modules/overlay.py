@@ -164,7 +164,8 @@ class Overlay(Module):
             g.layer("action")
             draw_game(g, loco["game"], size)
 
-        if loco and not collector:  # Verlaufsgraph kostet Zeichenzeit, bei der Aufnahme aus
+        # Verlaufsgraph kostet Zeichenzeit: bei der Aufnahme und im Spiel (--app play) aus
+        if loco and not collector and cfg_get(cfg, "app", "live") != "play":
             self.graph.add(loco)
             self.graph.draw(g, loco)
         self.stages.add("overlay", (time.perf_counter_ns() - now) / 1e6)
