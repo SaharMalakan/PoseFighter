@@ -338,8 +338,9 @@ def draw_action(g, act: dict, size: tuple[int, int], names: dict[str, str]) -> N
 
 
 def draw_game(g, game: dict, size: tuple[int, int]) -> None:
-    """``--app play``: Spielerseite groß, Pause/aktiv, gedrückte Tasten, Latenz Capture → Taste
-    (links unter dem HUD; die Fokus-Warnung zeichnet das HUD in der Mitte)."""
+    """``--app play``: Spielerseite groß, Pause/aktiv, gedrückte Tasten, Latenz Capture → Taste.
+    Schmal unten links (über der Stufenzeile, links vom Kalibrier-Panel), damit es weder HUD
+    noch die roten Warnungen in der Mitte verdeckt."""
     h = size[1]
     s = h / 720.0
     left = game.get("side") == "left"
@@ -351,21 +352,24 @@ def draw_game(g, game: dict, size: tuple[int, int]) -> None:
         state, color = "TASTEN AUS", GREY
     lat = game.get("latency_ms")
     lines = [
-        (f"ICH {'LINKS' if left else 'RECHTS'}", 1.3, YELLOW, 3),
-        (f"vor = {'→' if left else '←'}   F8 Seite   F9 Pause", 0.6, WHITE, 2),
-        (state, 1.0, color, 3),
-        ("Tasten: " + (" ".join(game.get("keys") or []) or "–"), 0.6, WHITE, 2),
-        (f"letzte: {game.get('event') or '–'}   Capture→Taste "
-         f"{'–' if lat is None else f'{lat:.0f}'} ms", 0.6, WHITE, 2),
-        (f"vorne: {(game.get('foreground') or '–')[:34]}", 0.5, GREY, 1),
-    ]  # fmt: skip
-    x0, y0, pw = 12 * s, 150 * s, 380 * s
-    hs = [text_size(t, sc * s, th)[1] + 14 * s for t, sc, _, th in lines]
-    g.rectangle((x0, y0), (x0 + pw, y0 + sum(hs) + 16 * s), BLACK, -1, alpha=0.55)
-    y = y0 + 8 * s
+        (f"ICH {'LINKS' if left else 'RECHTS'}", 1.1, YELLOW, 3),
+        (f"vor = {'→' if left else '←'}   F8 Seite", 0.55, WHITE, 2),
+        (state, 0.9, color, 3),
+        ("Tasten: " + (" ".join(game.get("keys") or []) or "–"), 0.55, WHITE, 2),
+        (f"letzte: {game.get('event') or '–'}", 0.55, WHITE, 2),
+        (f"Capture→Taste {'–' if lat is None else f'{lat:.0f}'} ms", 0.55, WHITE, 2),
+        (f"vorne: {(game.get('foreground') or '–')[:22]}", 0.45, GREY, 1),
+    ]
+    sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
+    pw = max(w for w, _ in sizes) + 24 * s
+    hs = [th_ + 12 * s for _, th_ in sizes]
+    x0, y1 = 12 * s, h - 44 * s
+    y0 = y1 - sum(hs) - 14 * s
+    g.rectangle((x0, y0), (x0 + pw, y1), BLACK, -1, alpha=0.55)
+    y = y0 + 4 * s
     for (t, sc, col, th), lh in zip(lines, hs, strict=True):
         y += lh
-        draw_text(g, t, (x0 + 12 * s, y - 7 * s), sc * s, col, th)
+        draw_text(g, t, (x0 + 12 * s, y - 6 * s), sc * s, col, th)
 
 
 # ------------------------------------------------------------------------------------------

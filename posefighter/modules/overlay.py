@@ -308,12 +308,13 @@ class Overlay(Module):
         for i, line in enumerate(lines):
             draw_text(g, line, (int(12 * s), int(line_h * (i + 1) - 6 * s)), scale, WHITE, 2, False)
 
-        row = 0
+        game = (data.get("locomotion") or {}).get("game") or {}
+        # im Spiel hat das HUD 4 Zeilen: Warnungen etwas tiefer, damit sie es nicht verdecken
+        row = 0.6 if game else 0
         if data.get("camera_ok") is False:
             self._warning(g, "KAMERA GETRENNT", size, row)
             row += 1
         dark = perf.get("brightness") is not None and perf["brightness"] < 10
-        game = loco.get("game") or {}
         if game and not game.get("focused") and not game.get("paused"):
             self._warning(g, "SPIEL NICHT IM VORDERGRUND", size, row)
             self._warning(g, "Spiel anklicken", size, row + 1)
@@ -416,7 +417,7 @@ class Overlay(Module):
             g.rectangle((bx0, by0), (bx0 + (bx1 - bx0) * prog, by1), (80, 220, 80), -1)
 
     @staticmethod
-    def _warning(g: GALYX, text: str, size: tuple[int, int], row: int = 0) -> None:
+    def _warning(g: GALYX, text: str, size: tuple[int, int], row: float = 0) -> None:
         w, h = size
         s = h / 720.0
         scale = 1.6 * s
