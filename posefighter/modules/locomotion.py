@@ -5,6 +5,7 @@ falls trainiert) das Aktionsnetz :class:`~posefighter.core.action.ActionClassifi
 from __future__ import annotations
 
 import atexit
+import ctypes
 import logging
 import time
 
@@ -82,6 +83,11 @@ class LocomotionModule(Module):
         self._window_title = str(keys.get("window_title", "")).lower()
         output.start()
         self.hotkeys = Hotkeys()
+        # Spiel und Pose teilen sich die CPU: PoseFighter „höher als normal“ (nicht „hoch“,
+        # sonst ruckelt das Spiel)
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.SetPriorityClass(ctypes.c_void_p(kernel32.GetCurrentProcess()), 0x8000)
         atexit.register(self._close_game)  # auch bei Absturz: alle Tasten los
         log.info("Spielsteuerung: Tasten %s, Seite %s, Fenster '%s' (F8 Seite, F9 Pause)",
                  self.game.keys, self.game.side, self._window_title)  # fmt: skip
