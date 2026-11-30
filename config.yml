@@ -154,12 +154,13 @@ keys:                         # --app play (Teil C): Tasten fürs Spiel per Send
                               # lshift, rshift, lctrl, lalt, comma, period (US-Position: y/z auf QWERTZ vertauscht)
   window_title: "Capcom Arcade 2nd Stadium"  # Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
   player_side: left           # meine Figur startet links (vor = rechts); F8 schaltet um, F9 = Pause
-  up: up
-  down: down
-  left: left
-  right: right
-  punch: s                    # mittlerer Schlag (Platzhalter, mit Stadium-Belegung abgleichen)
-  kick: x                     # mittlerer Tritt (Platzhalter)
+  up: w                       # Stadium-Standard Typ 1 (Tastatur): Bewegen W/S/A/D
+  down: s
+  left: a
+  right: d
+  punch: k                    # mittlerer Schlag (leicht i, hart o)
+  kick: space                 # mittlerer Tritt (leicht j, hart p)
+                              # NICHT belegen: rctrl (Münze), lshift (Spielmenü), enter (Start)
   tap_ms: 60                  # Schlag/Tritt antippen
   jump_ms: 100                # hoch antippen
   step_ms: 33                 # Projektil: Dauer je Schritt (der letzte mit Schlag: tap_ms)
