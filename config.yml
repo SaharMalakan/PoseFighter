@@ -152,7 +152,7 @@ action:                       # Aktionsnetz live (Teil 2/3): erkannte Aktion gro
 keys:                         # --app play (Teil C): Tasten fürs Spiel per SendInput (Scancodes); Belegung wie im
                               # Stadium-Menü. Namen: a–z, 0–9, num0–num9, up/down/left/right, space, enter,
                               # lshift, rshift, lctrl, lalt, comma, period (US-Position: y/z auf QWERTZ vertauscht)
-  window_title: "Capcom Arcade 2nd Stadium"  # Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
+  window_title: "CapcomArcade2ndStadium"     # (geprüft 2026-11-30) Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
   player_side: left           # meine Figur startet links (vor = rechts); F8 schaltet um, F9 = Pause
   up: w                       # Stadium-Standard Typ 1 (Tastatur): Bewegen W/S/A/D
   down: s
