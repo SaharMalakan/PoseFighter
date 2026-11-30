@@ -164,7 +164,10 @@ keys:                         # --app play (Teil C): Tasten fürs Spiel per Send
   tap_ms: 60                  # Schlag/Tritt antippen
   jump_ms: 100                # hoch antippen
   step_ms: 33                 # Projektil: Dauer je Schritt (der letzte mit Schlag: tap_ms)
-  special_steps: [[down], [down, forward], [forward, punch]]   # Hadouken ↓ ↘ → + Schlag
+  # Projektil = Super-Eingabe ↓ ↘ → ↓ ↘ → + Schlag: Balken voll → Max-Attacke (Shinku-Hadouken),
+  # sonst erkennt das Spiel im Ende ↓ ↘ → + Schlag das normale Hadouken. Nur Hadouken (0,1 s schneller):
+  # [[down], [down, forward], [forward, punch]]
+  special_steps: [[down], [down, forward], [forward], [down], [down, forward], [forward, punch]]
   watchdog_s: 0.4             # so lange kein neues Kamerabild → alle Tasten los
 
 actions:                      # --app play: Netz-Ausgabe → Tastendrücke
