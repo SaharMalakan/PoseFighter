@@ -23,19 +23,15 @@ Für die **Aufnahmeleitung** (bedient den Laptop) und die **Probandinnen und Pro
    `debug/snapshot.png` ansehen: ganzer Körper von Kopf bis Fuß im Bild, Skelett passt, Statuszeile „ganzer Körper im Bild“. Die Live-Ansicht (`uv run python main.py`) zeigt FPS – unter ~25 FPS mehr Licht schaffen.
 5. Pseudonym vergeben (P01, P02, …) und in `data/participants.csv` Händigkeit (`left`/`right`) und optional Körpergröße eintragen. **Keine Namen** in Dateien oder Notizen.
 
-## Einwilligung (Vorlage)
+## Einwilligung
 
-*Vorlage – vor der ersten Aufnahme mit den Datenschutzvorgaben der HSD bzw. der Betreuung abstimmen (Löschfrist, Verantwortliche, Kontakt).*
-
-> **Einwilligung zur Aufnahme von Bewegungsdaten – Projekt „PoseFighter“ (HSD)**
->
-> Ich nehme freiwillig an Bewegungsaufnahmen für ein studentisches Projekt der Hochschule Düsseldorf teil. Aufgezeichnet werden ausschließlich **Koordinaten von Körperpunkten** (Skelettdaten), die eine Software aus dem Kamerabild berechnet. **Es werden keine Fotos, Videos oder Tonaufnahmen gespeichert.** Die Daten werden unter einem Pseudonym (z. B. „P03“) abgelegt; die Zuordnung Pseudonym ↔ Name wird nur auf diesem Blatt geführt und nicht digital gespeichert.
->
-> Zweck: Training und Bewertung eines Erkennungsmodells für Kampfspiel-Bewegungen; Darstellung in der Projektdokumentation und auf der KI-Con (nur Diagramme/Skelette, keine Bilder von mir).
->
-> Ich kann die Aufnahme jederzeit ohne Angabe von Gründen abbrechen und die Löschung meiner Daten verlangen (Pseudonym nennen, Kontakt: ______________). Die Daten werden nach Projektende, spätestens am __________, gelöscht oder nur anonym weiterverwendet.
->
-> Pseudonym: ______  Datum: __________  Unterschrift: ______________________
+Formular: `docs/Einwilligung_PoseFighter.docx` (2 Seiten, ausdrucken).
+- **Seite 1 (Information)** bekommt die Person und behält sie.
+- **Seite 2 (Einwilligung)** unterschreibt die Person; du unterschreibst mit. Zwei Kreuze: Pflicht = Aufnahme und Nutzung im Projekt, freiwillig = Veröffentlichung der Skelettdaten im öffentlichen Repo.
+- Vorher von Hand eintragen: Kontakt-E-Mail (Hochschuladresse) und Löschdatum auf Seite 1.
+- Seite 2 nur auf Papier, getrennt von den Daten aufbewahren, nie einscannen oder ins Repo legen.
+- **Ohne Kreuz bei der Veröffentlichung:** `data/raw/<Pseudonym>/` in `.gitignore` eintragen, bevor committet wird.
+- Widerruf: Ordner der Person löschen (lokal und im Repo) und neu trainieren.
 
 ## Ablauf mit der Person (ca. 25–30 min pro Session)
 
