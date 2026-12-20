@@ -141,3 +141,13 @@ docs/                   entscheidungen.md, datenformat.md, aufnahmeanleitung.md
 ```
 
 Mehr: `docs/datenformat.md` (Dateiformat), `docs/aufnahmeanleitung.md` (Ablauf mit Probanden), `docs/entscheidungen.md` (Entscheidungsprotokoll).
+
+## Lizenz
+
+Copyright (C) 2026 Saharr Malakan
+
+PoseFighter ist freie Software unter der **GNU General Public License v3.0** (siehe `LICENSE`).
+Du darfst den Code nutzen, verändern und weitergeben, auch kommerziell, aber nur, wenn abgeleitete Werke ebenfalls unter der GPL-3.0 mit offenem Quellcode veröffentlicht werden.
+Für eine Nutzung unter anderen Bedingungen (z. B. in geschlossener Software) ist eine separate Lizenz beim Urheber anzufragen.
+
+Abhängigkeiten stehen unter ihren eigenen Lizenzen, u. a. MediaPipe und OpenCV (Apache 2.0), PyTorch (BSD-artig), PyQt5 (GPL v3).

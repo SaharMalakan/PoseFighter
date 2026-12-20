@@ -8,8 +8,7 @@ __pycache__/
 # Modelle (werden per scripts/download_models.py geladen)
 models/*.task
 
-# Daten (Rohdaten bleiben lokal, nur Index/Annotationen ins Repo)
-data/raw/
+# Daten: Rohdaten (nur Skelettpunkte, keine Bilder) sind seit 20.12.2026 im Repo
 data/processed/
 
 # Aufzeichnungen, Debug-Ausgaben, erzeugte Abbildungen

@@ -1,0 +1,429 @@
+{
+  "schema_version": 1,
+  "session_id": "20261129-182447_basis",
+  "participant": "P00",
+  "protocol": {
+    "name": "basis",
+    "mode": "clips",
+    "path": "protocols/basis.yml",
+    "content": {
+      "name": "basis",
+      "mode": "clips",
+      "countdown_s": 5.0,
+      "pause_between_s": 2.0,
+      "break_every": 25,
+      "break_s": 30,
+      "shuffle": true,
+      "seed": 42,
+      "defaults": {
+        "pre_roll_s": 1.0,
+        "duration_s": 2.5
+      },
+      "classes": {
+        "punch": {
+          "reps": 16,
+          "variants": [
+            "left",
+            "right"
+          ],
+          "instruction": "Kampfhaltung, schneller Schlag nach vorne, zurück in Grundstellung"
+        },
+        "kick": {
+          "reps": 16,
+          "variants": [
+            "left",
+            "right"
+          ],
+          "duration_s": 3.0,
+          "instruction": "Tritt nach vorne, zurück in Grundstellung"
+        },
+        "jump": {
+          "reps": 10,
+          "duration_s": 3.0,
+          "instruction": "Einmal hochspringen"
+        },
+        "crouch": {
+          "reps": 10,
+          "duration_s": 3.0,
+          "instruction": "Schnell ducken, kurz halten, wieder hoch"
+        },
+        "block": {
+          "reps": 10,
+          "duration_s": 3.0,
+          "instruction": "Unterarme hoch vors Gesicht, kurz halten, lösen"
+        },
+        "lean": {
+          "reps": 16,
+          "variants": [
+            "forward_tap",
+            "back_tap",
+            "forward_hold",
+            "back_hold"
+          ],
+          "duration_s": 3.5,
+          "instructions": {
+            "tap": "Oberkörper kurz lehnen und sofort zurück",
+            "hold": "Oberkörper lehnen, ca. 1,5 s halten, zurück"
+          }
+        },
+        "idle": {
+          "reps": 8,
+          "duration_s": 4.0,
+          "instruction": "Locker in Kampfhaltung stehen, wippen, NICHT angreifen"
+        },
+        "special": {
+          "reps": 0,
+          "instruction": "Beide Hände gleichzeitig nach vorne stoßen"
+        }
+      }
+    }
+  },
+  "reps_override": 2,
+  "notes": "",
+  "started_at": "2026-11-29T18:24:47",
+  "ended_at": "2026-11-29T18:29:33",
+  "aborted": false,
+  "planned": 14,
+  "finished_items": 14,
+  "counts": {
+    "ok": 12,
+    "auto_rejected": 11,
+    "discarded": 0
+  },
+  "context": {
+    "camera": {
+      "device_index": 0,
+      "backend": "msmf",
+      "requested_size": [
+        1280,
+        720
+      ],
+      "requested_fps": 30.0,
+      "actual_size": [
+        1280,
+        720
+      ],
+      "actual_fps": 30.0,
+      "fourcc": "\u0016"
+    },
+    "pose_model": "full",
+    "num_poses": 1,
+    "mirrored": true,
+    "camera_side": "left",
+    "config": {
+      "camera": {
+        "device_index": 0,
+        "backend": "msmf",
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "mjpg": false,
+        "exposure": null,
+        "mirror": true,
+        "test_image": null,
+        "threaded": true,
+        "frame_timeout_ms": 100,
+        "lost_after_s": 1.0,
+        "reconnect_s": 2.0
+      },
+      "pose": {
+        "model": "full",
+        "model_dir": "models",
+        "inference_width": 640,
+        "num_poses": 1,
+        "roi_x": [
+          0.0,
+          1.0
+        ],
+        "min_pose_detection_confidence": 0.5,
+        "min_pose_presence_confidence": 0.5,
+        "min_tracking_confidence": 0.5
+      },
+      "preprocessing": {
+        "joint_set": "body",
+        "min_visibility": 0.5,
+        "scale_ema_alpha": 0.02,
+        "upright_tolerance": 0.15,
+        "calm_velocity": 0.5,
+        "facing_threshold": 0.1,
+        "max_shoulder_width": 0.6,
+        "one_euro": {
+          "min_cutoff": 1.5,
+          "beta": 0.05,
+          "d_cutoff": 1.0
+        }
+      },
+      "calibration": {
+        "seconds": 2.0,
+        "recalibrate_after_absence_s": 3.0,
+        "max_velocity": 1.5,
+        "max_drift": 0.2,
+        "max_head_spread": 0.08,
+        "max_tilt": 0.35
+      },
+      "locomotion": {
+        "mode": "head_lean",
+        "enter_threshold": 0.3,
+        "exit_threshold": 0.18,
+        "hold_after_s": 0.3,
+        "tap_press_ms": 80,
+        "min_tap_gap_s": 0.1,
+        "early_press": false,
+        "baseline_ema_alpha": 0.01,
+        "one_euro": {
+          "min_cutoff": 1.0,
+          "beta": 0.3,
+          "d_cutoff": 1.0
+        },
+        "gate": {
+          "ankle_lift": 0.6,
+          "root_vel_y": 1.5,
+          "release_s": 0.25
+        }
+      },
+      "collect": {
+        "participant": "P00",
+        "protocol": "protocols/basis.yml",
+        "out_dir": "data/raw",
+        "notes": "",
+        "beep": true,
+        "reps_override": 2,
+        "ready_s": 1.0,
+        "done_hold_s": 5.0,
+        "leave_after_s": 0.5,
+        "go_show_s": 0.8,
+        "break_resume_min_s": 5.0,
+        "min_valid_ratio": 0.9,
+        "min_key_visibility": 0.5,
+        "max_gap_ms": 200,
+        "max_retries": 2,
+        "gesture": true,
+        "gesture_hold_s": 1.0,
+        "gesture_margin": 0.4
+      }
+    }
+  },
+  "calibrations": [
+    {
+      "count": 1,
+      "torso_len": 0.28579337683922157,
+      "hip_y": 0.553369864821434,
+      "head_baseline": 0.22802386126360127,
+      "facing": -1,
+      "ts_ns": 289869556375200,
+      "n_frames": 14
+    }
+  ],
+  "clips": [
+    {
+      "clip_id": "P00_20261129-182447_basis_0000_block",
+      "label": "block",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (202 ms)",
+      "file": "P00_20261129-182447_basis_0000_block.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0001_block",
+      "label": "block",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (201 ms)",
+      "file": "P00_20261129-182447_basis_0001_block.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0002_block",
+      "label": "block",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (203 ms)",
+      "file": "P00_20261129-182447_basis_0002_block.npz",
+      "n_frames": 26
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0003_idle",
+      "label": "idle",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (201 ms)",
+      "file": "P00_20261129-182447_basis_0003_idle.npz",
+      "n_frames": 27
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0004_idle",
+      "label": "idle",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0004_idle.npz",
+      "n_frames": 46
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0005_crouch",
+      "label": "crouch",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (207 ms)",
+      "file": "P00_20261129-182447_basis_0005_crouch.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0006_crouch",
+      "label": "crouch",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0006_crouch.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0007_crouch",
+      "label": "crouch",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0007_crouch.npz",
+      "n_frames": 26
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0008_idle",
+      "label": "idle",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (202 ms)",
+      "file": "P00_20261129-182447_basis_0008_idle.npz",
+      "n_frames": 28
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0009_idle",
+      "label": "idle",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0009_idle.npz",
+      "n_frames": 29
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0010_lean_back_tap",
+      "label": "lean",
+      "variant": "back_tap",
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (202 ms)",
+      "file": "P00_20261129-182447_basis_0010_lean_back_tap.npz",
+      "n_frames": 24
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0011_lean_back_tap",
+      "label": "lean",
+      "variant": "back_tap",
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0011_lean_back_tap.npz",
+      "n_frames": 41
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0012_jump",
+      "label": "jump",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0012_jump.npz",
+      "n_frames": 22
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0013_kick_left",
+      "label": "kick",
+      "variant": "left",
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0013_kick_left.npz",
+      "n_frames": 36
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0014_block",
+      "label": "block",
+      "variant": null,
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (202 ms)",
+      "file": "P00_20261129-182447_basis_0014_block.npz",
+      "n_frames": 22
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0015_block",
+      "label": "block",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0015_block.npz",
+      "n_frames": 22
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0016_kick_right",
+      "label": "kick",
+      "variant": "right",
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0016_kick_right.npz",
+      "n_frames": 23
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0017_jump",
+      "label": "jump",
+      "variant": null,
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0017_jump.npz",
+      "n_frames": 29
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0018_punch_left",
+      "label": "punch",
+      "variant": "left",
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0018_punch_left.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0019_punch_right",
+      "label": "punch",
+      "variant": "right",
+      "status": "ok",
+      "reject_reason": "",
+      "file": "P00_20261129-182447_basis_0019_punch_right.npz",
+      "n_frames": 19
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0020_lean_forward_tap",
+      "label": "lean",
+      "variant": "forward_tap",
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (205 ms)",
+      "file": "P00_20261129-182447_basis_0020_lean_forward_tap.npz",
+      "n_frames": 21
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0021_lean_forward_tap",
+      "label": "lean",
+      "variant": "forward_tap",
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (233 ms)",
+      "file": "P00_20261129-182447_basis_0021_lean_forward_tap.npz",
+      "n_frames": 28
+    },
+    {
+      "clip_id": "P00_20261129-182447_basis_0022_lean_forward_tap",
+      "label": "lean",
+      "variant": "forward_tap",
+      "status": "auto_rejected",
+      "reject_reason": "Bildaussetzer (208 ms)",
+      "file": "P00_20261129-182447_basis_0022_lean_forward_tap.npz",
+      "n_frames": 21
+    }
+  ],
+  "git_commit": "efaeb25",
+  "mediapipe_version": "1.1.1",
+  "python_version": "3.12.10"
+}
