@@ -15,6 +15,7 @@ data/processed/
 record/
 debug/
 reports/figures/
+reports/side/
 *.pickle
 data/suspicious.csv
 

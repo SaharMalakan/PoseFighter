@@ -73,6 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--locomotion.exit_threshold", type=float)
     p.add_argument("--locomotion.hold_after_s", type=float)
     p.add_argument("--overlay.replay_realtime", type=str2bool)
+    p.add_argument("--side_auto.mode", choices=["off", "shadow", "on"], help="Seitenwechsel")
+    p.add_argument("--side_auto.debug", type=str2bool, help="1 Spielbild/s nach reports/side/")
     p.add_argument("--collect.participant", help="pseudonyme ID, z. B. P01")
     p.add_argument("--collect.protocol", help="z. B. protocols/basis.yml")
     p.add_argument("--collect.notes", help='z. B. "Raum A, Tageslicht, Hoodie, 3 m"')

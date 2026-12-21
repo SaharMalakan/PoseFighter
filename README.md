@@ -47,6 +47,21 @@ uv run python main.py --app play --camera_side left
 - **F8** Spielerseite links/rechts („vor“ = zum Gegner), **F9** Pose-Eingabe Pause/weiter (Menüs). Bei Fokusverlust, ohne Person, F8/F9 und Beenden lässt PoseFighter alle Tasten los.
 - Schlag/Tritt antippen, Sprung = hoch antippen, Ducken = runter halten, Block = zurück halten, Lehnen = laufen, gedreht + Stoß = Hadouken (↓ ↘ → + Schlag).
 
+### Automatischer Seitenwechsel (SF6)
+
+PoseFighter liest das Spielbild klein mit (nur Pixel, nie Fokus, kein Overlay) und erkennt, ob **deine Figur** links oder rechts von der CPU steht: Farben deiner Figur (an jedem Rundenstart neu gelernt) + Bewegung (deine Figur bewegt sich mit den gesendeten Tasten). Laufen und Block drehen dann von selbst mit. Einstellungen in `config.yml` unter `side_auto:`.
+
+```powershell
+uv run python main.py --app play --camera_side left --side_auto.mode shadow   # nur anzeigen/loggen
+uv run python main.py --app play --camera_side left --side_auto.mode on       # umschalten
+uv run python -m posefighter.core.screen_side --test                          # Diagnose ohne Tasten
+uv run python -m posefighter.core.screen_side --eval ..\Experimente\E2_ergebnisse\<Ordner>
+```
+
+Anzeige im Spiel-Panel: `SIDE AUTO ON · RIGHT` | `SIDE SHADOW → RIGHT` | `SIDE UNSURE` | `SIDE WAIT` (vor dem ersten Rundenstart) | `SIDE OFF (NO IMAGE) – F8`.
+
+**Betreuer-Regeln:** Versus gegen CPU · Bühne **Training Stage** (bunte Bühnen → meist „unsicher“) · CPU-Figur mit anderer Farbe als die des Besuchers, nie dieselbe Figur · Tastatur = Spieler 1 · HDR aus · **F8 = Notknopf** (gilt immer als richtig).
+
 ---
 
 ## Installation (Windows 11, PowerShell)
