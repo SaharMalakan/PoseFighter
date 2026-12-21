@@ -360,6 +360,10 @@ def draw_game(g, game: dict, size: tuple[int, int]) -> None:
         (f"Capture→Taste {'–' if lat is None else f'{lat:.0f}'} ms", 0.55, WHITE, 2),
         (f"vorne: {(game.get('foreground') or '–')[:22]}", 0.45, GREY, 1),
     ]
+    if game.get("side_auto"):  # automatischer Seitenwechsel (Prompt 07)
+        lines.insert(
+            2, (game["side_auto"], 0.55, GREEN if "AUTO" in game["side_auto"] else GREY, 2)
+        )
     sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
     pw = max(w for w, _ in sizes) + 24 * s
     hs = [th_ + 12 * s for _, th_ in sizes]

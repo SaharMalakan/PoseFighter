@@ -482,6 +482,24 @@ class GameController:
         self.side = "right" if self.side == "left" else "left"
         self.release()
 
+    def set_side(self, side: str) -> None:
+        """Seite direkt setzen (automatischer Seitenwechsel); loslassen nur bei echter Änderung."""
+        if side not in ("left", "right"):
+            raise ValueError(f"Seite muss left|right sein, nicht {side!r}")
+        if side != self.side:
+            self.side = side
+            self.release()
+
+    def held_screen_dir(self) -> int:
+        """Gerade gehaltene Bildschirmrichtung aus den physischen Tasten: −1 links, 0, +1 rechts."""
+        p = self.output.pressed
+        return int(self.keys["right"] in p) - int(self.keys["left"] in p)
+
+    @property
+    def busy(self) -> bool:
+        """Läuft gerade eine Tastenfolge (Impuls, Projektil)?"""
+        return bool(self.output._seqs)
+
     def toggle_pause(self) -> None:
         self.paused = not self.paused
         self.release()

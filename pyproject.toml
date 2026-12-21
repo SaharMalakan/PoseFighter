@@ -5,6 +5,7 @@ description = "Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neu
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "dxcam>=0.3.0",
     "matplotlib>=3.11.2",
     "mediapipe>=1.1.1",
     "numpy>=2.5.4",

@@ -181,6 +181,22 @@ def test_key_mapping_and_side_switch_releases_all():
     assert out.pressed == {"down", "right"}  # Ducken + zurück
 
 
+def test_set_side_flips_block_and_lean_back():
+    """Prompt 07: nach set_side drücken Block-Pose und Zurücklehnen die andere Taste."""
+    game, out, _, _ = _game()
+    game.update(0.0, _act("block"), move_hold=0, person_ok=True, focused=True)
+    assert out.pressed == {"left"} and game.held_screen_dir() == -1
+    game.set_side("left")  # keine Änderung → nichts loslassen
+    assert out.pressed == {"left"}
+    game.set_side("right")
+    assert out.pressed == set()
+    game.update(0.03, _act("block"), move_hold=0, person_ok=True, focused=True)
+    assert out.pressed == {"right"} and game.held_screen_dir() == 1
+    game.update(0.06, _act("idle"), move_hold=-1, person_ok=True, focused=True)
+    assert out.pressed == {"right"}  # Zurücklehnen = zurück = rechts
+    assert not game.busy
+
+
 def test_release_all_on_focus_loss_pause_no_person_and_watchdog():
     game, out, _, clock = _game()
     for kw in ({"focused": False}, {"person_ok": False}):

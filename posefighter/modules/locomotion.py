@@ -49,6 +49,9 @@ class LocomotionModule(Module):
         self.hotkeys = None
         self._window_title = ""
         self._fg_title: str | None = None
+        self.side_auto = None  # automatischer Seitenwechsel (Prompt 07)
+        self._side_mode = "off"
+        self._side_applied = 0
 
     def start(self, data: dict) -> dict:
         self.ctrl = HeadLeanController(
@@ -91,8 +94,28 @@ class LocomotionModule(Module):
         atexit.register(self._close_game)  # auch bei Absturz: alle Tasten los
         log.info("Spielsteuerung: Tasten %s, Seite %s, Fenster '%s' (F8 Seite, F9 Pause)",
                  self.game.keys, self.game.side, self._window_title)  # fmt: skip
+        self._start_side_auto(cfg)
+
+    def _start_side_auto(self, cfg: dict) -> None:
+        """Seitenwechsel aus dem Spielbild (eigener Thread); ohne dxcam/Fenster: nur F8."""
+        from posefighter.core.screen_side import ScreenSide, SideConfig
+
+        side_cfg = SideConfig.from_dict(cfg_get(cfg, "side_auto", {}))
+        self._side_mode = side_cfg.mode
+        if side_cfg.mode == "off":
+            return
+        try:
+            self.side_auto = ScreenSide(side_cfg)
+            self.side_auto.start()
+            log.info("Seitenwechsel automatisch: %s (Fenster '%s')", side_cfg.mode,
+                     side_cfg.window_title)  # fmt: skip
+        except Exception:
+            log.exception("Seitenwechsel automatisch nicht verfügbar – nur F8")
+            self.side_auto = None
 
     def _close_game(self) -> None:
+        if self.side_auto is not None:
+            self.side_auto.stop()
         if self.game is not None:
             self.game.output.close()
         if self.hotkeys is not None:
@@ -105,6 +128,8 @@ class LocomotionModule(Module):
             if key == "f8":
                 self.game.toggle_side()
                 log.info("F8: Spielerseite %s", self.game.side)
+                if self.side_auto is not None:
+                    self.side_auto.manual(self.game.side)
             elif key == "f9":
                 self.game.toggle_pause()
                 log.info("F9: %s", "Pause" if self.game.paused else "weiter")
@@ -121,7 +146,27 @@ class LocomotionModule(Module):
             self.game.release()
             raise
         status["foreground"] = title
+        if self.side_auto is not None:
+            status["side_auto"] = self._side_step()
+            status["side"] = self.game.side
         return status
+
+    def _side_step(self) -> str:
+        """Gehaltene Richtung an den Seiten-Thread, neue Auto-Umschaltung übernehmen (nur on)."""
+        from posefighter.core.screen_side import status_text
+
+        self.side_auto.set_input(self.game.held_screen_dir(), self.game.busy)
+        st = self.side_auto.poll()
+        n = int(st.get("switches", 0))
+        if n != self._side_applied:
+            self._side_applied = n
+            if self._side_mode == "on" and st.get("side") != self.game.side:
+                self.game.set_side(st["side"])
+                log.info("Seite automatisch → %s (%s)", st["side"], st.get("reason"))
+            elif self._side_mode == "shadow":
+                log.info("AUTO würde: %s, Grund: %s (Seite %s)", str(st.get("side")).upper(),
+                         st.get("reason"), self.game.side)  # fmt: skip
+        return status_text(st, self._side_mode)
 
     def _load_classifier(self, cfg: dict) -> None:
         model_dir = resolve_path(cfg_get(cfg, "action.model", "models/action"))

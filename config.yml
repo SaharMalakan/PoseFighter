@@ -170,6 +170,41 @@ keys:                         # --app play (Teil C): Tasten fürs Spiel per Send
   special_steps: [[down], [down, forward], [forward], [down], [down, forward], [forward, punch]]
   watchdog_s: 0.4             # so lange kein neues Kamerabild → alle Tasten los
 
+side_auto:                    # --app play: Seitenwechsel automatisch aus dem Spielbild (Prompt 07,
+                              # core/screen_side.py). Liest nur Pixel (dxcam), nie Fokus, kein Overlay.
+                              # F8 bleibt Notknopf und gilt als Wahrheit. Auswertung:
+                              # uv run python -m posefighter.core.screen_side --eval <E2-Ordner>
+  mode: shadow                # off | shadow (rechnen + loggen, nicht umschalten) | on. SF6: shadow → on
+                              # nach bestandenem Test; SFA3 (Stadium): off (Bild dort nie getestet)
+  window_title: "Street Fighter 6"   # eigener Fenstertitel fürs Mitlesen (keys.window_title = Tasten)
+  start_side: left            # Tastatur = 1P links (E2, 20.12.2026)
+  rate_hz: 8
+  width: 256                  # Bild sofort auf 256 px Breite
+  dark_max: 3.0               # mittlere Helligkeit darunter = schwarz
+  change_max: 0.16            # globaler Bildwechsel darüber = Übergang (E2: Kampf 0,05–0,13)
+  black_off_s: 2.0            # so lange schwarz → Status OFF
+  grey_rel: 0.4               # Rundenstart: SF6 macht das Bild bei „ROUND n“/„FIGHT“ kurz grau
+  grey_window_s: 5.0          #   (Sättigung < grey_rel × Median der letzten grey_window_s)
+  grey_min_bright: 20.0       #   schwarze Ladebilder zählen nicht
+  learn_delay_s: 0.4          # danach lernen: Figuren stehen noch ~2 s an den Startplätzen
+  learn_max_s: 1.5
+  start_boxes: {left: [0.06, 0.32], right: [0.68, 0.94]}   # Startplätze (x), an E2b-Bildern geprüft
+  band_y: [0.30, 0.90]        # Höhe der Figuren (ohne HUD oben/unten)
+  p_min: 0.6                  # Pixel gehört zur Figur, wenn p > p_min (3 Klassen: mein/CPU/Hintergrund)
+  min_mass: 0.004             # Anteil der Bandpixel je Figur, sonst „Figur nicht gefunden“
+  compact_w: 0.10             # Figur = Masse in ±compact_w um den Median x …
+  min_compact: 0.5            # … mindestens dieser Anteil, sonst „verstreut“ (Effekt, bunte Bühne)
+  min_gap: 0.08               # Figuren näher → Überlappung → unsicher
+  color_min_dist: 0.2         # Farben MEIN/CPU zu ähnlich (Bhattacharyya) → unsicher (Spiegelmatch)
+  confirm: 2                  # andere Farbseite in so vielen Prüfungen hintereinander → umschalten
+  switch_gap_s: 0.5
+  hold_min_s: 0.25            # Bewegungsprüfung: Richtung so lange gehalten …
+  move_noise: 0.02            # … Abstand mein−CPU muss sich so stark in Tastenrichtung ändern
+  vote_half_life_s: 3.0
+  vote_block: -1.0            # Stimmen darunter → nicht umschalten
+  vote_bad: -2.0              # darunter → unsicher bis zur nächsten Runde
+  debug: false                # true: 1 PNG/s (nur Spielfenster) nach reports/side/
+
 actions:                      # --app play: Netz-Ausgabe → Tastendrücke
   impulse_threshold: 0.8      # Schlag/Tritt/Sprung/Projektil: p über der Schwelle …
   impulse_frames: 1           # … in so vielen Frames hintereinander → einmal auslösen (bei ~12 FPS im
