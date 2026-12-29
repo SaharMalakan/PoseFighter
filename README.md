@@ -4,7 +4,7 @@ Ganzkörper-Steuerung für Kampfspiele mit Pose-Erkennung und neuronalen Netzen 
 Eine normale Webcam steht seitlich zur Person (Profil) und erkennt per MediaPipe 33 Körperpunkte. Schlag, Tritt, Sprung, Ducken und Block erkennt später (Teil 2) ein neuronales Netz für Zeitreihen. Das Laufen vor/zurück steuert regelbasiert ein Vor-/Zurücklehnen des Oberkörpers („Head Lean“).
 Teil 1 (dieses Repository) liefert Pose-Pipeline, Laufsteuerung, freihändige Datenaufnahme, Review und Visualisierung.
 
-**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Aktionsnetz mit echten Daten (P00, 2 Runden basis) trainiert; live zeigt es die erkannte Aktion groß im Bild. Teil C: `--app play` steuert Street Fighter 6 (Steuerung Modern, Standard) per Tastendruck, Street Fighter Alpha 3 (Capcom Arcade 2nd Stadium) mit `--game sfa3`; die SF6-Tasten sind im Spiel noch mit dem Tastentest zu prüfen. Demo auf der KI-Con am 11.01.2027.
+**Stand:** Teil 1 umgesetzt (M0–M7). Teil 2: Aktionsnetz mit echten Daten (P00, 2 Runden basis) trainiert; live zeigt es die erkannte Aktion groß im Bild. Teil C: `--app play` steuert Street Fighter 6 (Steuerung Modern, Standard) per Tastendruck, Street Fighter Alpha 3 (Capcom Arcade 2nd Stadium) mit `--game sfa3`; die SF6-Tasten sind im Spiel noch mit dem Tastentest zu prüfen. Im Spiel bestätigt das Netz das Laufen, und beide Hände über dem Kopf (1,5 s) schalten die Pause. Das Laufen ist mit aufgenommenen Clips geprüft, die Pause-Geste bisher nur an einer gezeichneten Figur, beides noch nicht im Spiel. Demo auf der KI-Con am 11.01.2027.
 
 ## Kurzanleitung
 
@@ -53,8 +53,8 @@ uv run python -m posefighter.core.action --keytest --table --game sf6    # nur d
 - **Bildschirme** (Windows „Erweitern“, Win+P): Spiel auf den TV – Spielfenster anklicken, dann Win+Umschalt+Pfeil verschiebt es auf den anderen Bildschirm; danach im Spiel Vollbild/randlos. PoseFighter-Fenster auf den Laptop ziehen (die Position bleibt gespeichert).
 - **Spiel anklicken**, damit es im Vordergrund ist – nur dann gehen Tasten raus (sonst rote Warnung „SPIEL NICHT IM VORDERGRUND“). Die echte Tastatur bleibt nutzbar (Menüs, Figurenwahl).
 - **Belegung** je Spiel in `config.yml` unter `game_profiles:` (Tasten, Folgen, Fenstertitel, Seitenwechsel), Gemeinsames unter `keys:`. Das Profil gewinnt gegen gleichnamige Werte weiter oben in der Datei, CLI-Argumente gewinnen gegen das Profil. Schwellen unter `actions:`, Projektil-Timing: `keys.step_ms`.
-- **F8** Spielerseite links/rechts („vor“ = zum Gegner), **F9** Pose-Eingabe Pause/weiter (Menüs). Bei Fokusverlust, ohne Person, F8/F9 und Beenden lässt PoseFighter alle Tasten los.
-- Schlag/Tritt antippen, Sprung = hoch antippen, Ducken = runter halten, Block = zurück halten, Lehnen = laufen, gedreht + Stoß = Hadouken.
+- **F8** Spielerseite links/rechts („vor“ = zum Gegner), **F9** oder **beide Hände 1,5 s senkrecht über den Kopf** Pose-Eingabe Pause/weiter (Menüs; Balken über dem Spiel-Panel, danach 2 s Sperre). Bei Fokusverlust, ohne Person, F8, Pause und Beenden lässt PoseFighter alle Tasten los.
+- Schlag/Tritt antippen, Sprung = hoch antippen, Ducken = runter halten, Block = zurück halten, Lehnen = laufen (sobald das Netz es bestätigt, bis dahin ist der Pfeil gedimmt), gedreht + Stoß = Hadouken.
 - **Super:** gedreht bleiben, bis der Balken im Projektil-Hinweis voll ist („SUPER READY“, `projectile.charge_s` 0,8 s), dann stoßen. Danach lädt sie neu auf. `projectile.super: false` → immer Hadouken. Hadouken und Super laufen allein: Solange ist nur gedrückt, was in der Folge steht.
 
 ### Tasten je Spiel
@@ -155,7 +155,7 @@ Hinweise: Nur Windows/AMD64 (MediaPipe hat keine ARM-Wheels). `pyproject.toml` e
 | Setup-Check | `uv run python scripts/check_setup.py --no-camera` · `--list-cameras` · `--snapshot` · `--benchmark` |
 | Tests / Lint | `uv run pytest` · `uv run ruff check .` · `uv run ruff format .` |
 
-Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_index 1`, `--camera.exposure -5`, `--pose.model lite|full|heavy`, `--pose.num_poses 2`, `--pose.roi_x 0.2 0.8`, `--locomotion.early_press true`, `--locomotion.enter_threshold 0.3`, `--engine.speed 4`, `--overlay.replay_realtime false`.
+Häufige Optionen (Punktnotation überschreibt `config.yml`): `--camera.device_index 1`, `--camera.exposure -5`, `--pose.model lite|full|heavy`, `--pose.num_poses 2`, `--pose.roi_x 0.2 0.8`, `--locomotion.early_press true`, `--locomotion.enter_threshold 0.3` (ohne Netz-Bestätigung, sonst gilt `locomotion.net_confirm`), `--engine.speed 4`, `--overlay.replay_realtime false`.
 
 ## Tasten
 
@@ -194,7 +194,7 @@ Fernangriff (Klasse intern `special`, Anzeige „PROJEKTIL“): Körper um 90° 
 - Mitte der Spielfläche (ca. 2 × 2 m) am Boden markieren; die Person bleibt zum Laufen in der Mitte und lehnt nur den Oberkörper.
 - Helles, gleichmäßiges Licht auf die der Kamera zugewandte Seite. Bei wenig Licht senkt die Auto-Belichtung die Bildrate (gemessen 16,7 statt 30 FPS) – dann mehr Licht oder `--camera.exposure -5`.
 - Zuschauer seitlich ausblenden: `--pose.roi_x 0.2 0.8` (nur der mittlere Bildstreifen wird ausgewertet).
-- Laufen: Oberkörper kurz nach vorne bzw. hinten lehnen und zurück = ein Schritt (Klick), gelehnt halten = laufen. Nach dem Betreten 2 s seitlich zur Kamera in Kampfhaltung ruhig stehen (Kalibrierung, auch automatisch nach Besucherwechsel); diese Haltung ist der Nullpunkt fürs Lehnen.
+- Laufen: Oberkörper kurz nach vorne bzw. hinten lehnen und zurück = ein Schritt (Klick), gelehnt halten = laufen. Nach dem Betreten 1 s seitlich zur Kamera in Kampfhaltung ruhig stehen (Kalibrierung, auch automatisch nach Besucherwechsel); diese Haltung ist der Nullpunkt fürs Lehnen.
 - Die Person schaut **immer nach vorn zum TV** und dreht sich nie um; die Kamera steht seitlich (`camera_side: left|right` in config.yml bzw. `--camera_side`). Daraus folgt die feste Blickrichtung; passt die Pose nicht dazu, warnt das HUD „Kameraseite falsch eingestellt?“. Zurücklehnen = zurück = Blocken. Empfohlen: Steuerungsart „Modern“ (siehe `docs/entscheidungen.md`).
 
 ## Aufbau

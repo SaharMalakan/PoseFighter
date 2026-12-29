@@ -68,7 +68,7 @@ preprocessing:               # Merkmale im Körperframe: x = Blickrichtung der P
   one_euro: {min_cutoff: 1.5, beta: 0.05, d_cutoff: 1.0}   # nur Anzeige – Rohdaten bleiben ungefiltert
 
 calibration:                  # gemeinsam für Preprocessor (L0, Standhöhe) und Locomotion (Baseline)
-  seconds: 2.0                # so lange seitlich zur Kamera in Kampfhaltung ruhig stehen
+  seconds: 1.0                # so lange seitlich zur Kamera in Kampfhaltung ruhig stehen
   recalibrate_after_absence_s: 3.0   # Besucherwechsel auf der KI-Con
   max_velocity: 1.5           # grobe Bewegung (Hüfte, Rumpflängen/s pro Bild) → Neustart
   max_drift: 0.2              # Ruhe: Hüfte bleibt innerhalb von 0,2 Rumpflängen
@@ -77,8 +77,13 @@ calibration:                  # gemeinsam für Preprocessor (L0, Standhöhe) und
 
 locomotion:                   # Laufen vor/zurück per Vor-/Zurücklehnen (Kopf relativ zur Hüfte)
   mode: head_lean             # head_lean | off
-  enter_threshold: 0.30       # in Rumpflängen, ab hier gilt "gelehnt"
-  exit_threshold: 0.18        # Hysterese: zurück in der Ausgangsposition
+  enter_threshold: 0.30       # in Rumpflängen, ab hier gilt "gelehnt"; train.py macht daraus die
+  exit_threshold: 0.18        # Labels für lean → nicht ändern. exit = Hysterese: wieder zurück
+  net_confirm: {enabled: true, prob: 0.5, enter: 0.22, exit: 0.13}
+                              # live/play mit Aktionsnetz: Laufen erst, wenn das Netz das Lehnen einmal
+                              # mit P(lean) ≥ prob bestätigt (sonst läuft die Figur beim Ducken vor).
+                              # Dafür gelten die tieferen Schwellen enter/exit statt der beiden darüber.
+                              # enabled: false oder kein Netz → nur Kopfversatz mit 0.30/0.18
   hold_after_s: 0.30          # länger gelehnt = HALTEN (durchgehend laufen)
   tap_press_ms: 80            # Länge des "Klicks" bei kurzem Lehnen
   min_tap_gap_s: 0.10         # Entprellung zwischen zwei Klicks
@@ -249,6 +254,8 @@ actions:                      # --app play: Netz-Ausgabe → Tastendrücke
   lock_s: 0.3                 # danach Sperre pro Klasse
   hold_on: 0.5                # Ducken/Block halten ab p > hold_on …
   hold_off: 0.35              # … bis p ≤ hold_off (Hysterese)
+  pause_gesture: true         # BEIDE Hände senkrecht über dem Kopf = Pause/weiter wie F9 (Schwelle:
+  pause_gesture_hold_s: 1.5   # collect.gesture_margin); danach 2 s Sperre
 
 train:
   min_fps: 15                # Clips mit geringerer Bildrate (alte Test-Sessions 6–10 FPS) auslassen

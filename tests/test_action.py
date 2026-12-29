@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -523,3 +525,105 @@ def test_readme_has_key_table(name, capsys):
 
     assert main(["--keytest", "--table", "--game", name]) == 0
     assert capsys.readouterr().out.strip() in (PROJECT_ROOT / "README.md").read_text("utf-8")
+
+
+# ------------------------------------------------------------------ Pause-Geste
+
+
+def _hands_up(n):
+    """Synthetische Pose mit ``n`` Handgelenken 0,8 Rumpflängen über der Nase."""
+    from posefighter.core.landmarks import LEFT_WRIST, NOSE, RIGHT_WRIST, hip_mid, shoulder_mid
+    from posefighter.core.synthetic import standing_pose
+
+    lm = standing_pose()
+    torso = abs(shoulder_mid(lm)[1] - hip_mid(lm)[1])
+    for w in (LEFT_WRIST, RIGHT_WRIST)[:n]:
+        lm[w, 1] = lm[NOSE, 1] - 0.8 * torso
+    return lm
+
+
+@pytest.fixture
+def play_module(monkeypatch):
+    """LocomotionModule mit Spielsteuerung, ohne Kamera, Hotkeys und echte Tasten."""
+    from types import SimpleNamespace
+
+    from posefighter.config import load_config
+    from posefighter.modules.locomotion import LocomotionModule
+
+    monkeypatch.setattr("posefighter.core.action.foreground_title", lambda: "Street Fighter 6")
+    monkeypatch.setattr(LocomotionModule, "_load_classifier", lambda self, cfg: None)
+    module = LocomotionModule()
+    module.start({"config": load_config()})
+    module.classifier = SimpleNamespace(update=lambda *_: _act("block"), reset=lambda: None)
+    module.game, out, _, clock = _game(_profile_keys("sf6"), impulse_frames=1)
+    module.hotkeys = SimpleNamespace(poll=list)
+    cal = {"state": "done", "count": 1, "result": {"head_baseline": 0.0}}
+    module._window_title = "street fighter 6"
+
+    def run(seconds, lm, valid=True):
+        """``seconds`` lang dieselbe Pose bei 30 FPS; liefert je Bild (paused, Fortschritt)."""
+        seen = []
+        for _ in range(round(seconds * 30)):
+            clock.t += 1 / 30
+            feats = {"ts_ns": round(clock.t * 1e9), "head_offset": 0.0, "valid": True}
+            pose = {"lm_img": lm, "valid": valid}
+            data = {"features": feats, "pose": pose, "pose_status": "ok", "calibration": cal}
+            st = module.step(data)["locomotion"]["game"]
+            seen.append((st["paused"], st["gesture_progress"]))
+        return seen
+
+    return SimpleNamespace(run=run, game=module.game, out=out)
+
+
+def _toggles(seen, before=False):
+    states = [before, *(p for p, _ in seen)]
+    return sum(a != b for a, b in itertools.pairwise(states))
+
+
+def test_pause_gesture_toggles_once_and_releases_keys(play_module):
+    m = play_module
+    m.run(0.2, _hands_up(0))
+    assert m.out.pressed == {"a"}  # Block hält zurück
+    seen = m.run(1.6, _hands_up(2))
+    assert _toggles(seen) == 1 and m.game.paused and m.out.pressed == set()
+    progress = [g for _, g in seen]
+    assert 0.6 < progress[30] < 0.75 and progress[-1] == 0.0  # nach 1 s zwei Drittel, dann aus
+    assert _toggles(m.run(5.0, _hands_up(2)), before=True) == 0  # Hände bleiben oben: nur einmal
+
+
+def test_pause_gesture_needs_both_hands_long_enough(play_module):
+    m = play_module
+    assert _toggles(m.run(3.0, _hands_up(1))) == 0  # eine Hand
+    assert _toggles(m.run(1.0, _hands_up(2))) == 0  # zu kurz
+    m.run(0.3, _hands_up(0))
+    assert _toggles(m.run(1.0, _hands_up(2))) == 0  # zählt nach dem Senken neu
+    m.run(0.3, _hands_up(0))
+    assert _toggles(m.run(3.0, _hands_up(2), valid=False)) == 0  # keine Person
+
+
+def test_pause_gesture_resumes_after_lock(play_module):
+    m = play_module
+    m.run(1.6, _hands_up(2))
+    m.run(0.3, _hands_up(0))
+    assert _toggles(m.run(1.6, _hands_up(2)), before=True) == 0  # noch in der 2-s-Sperre
+    seen = m.run(1.8, _hands_up(2))
+    assert _toggles(seen, before=True) == 1 and not m.game.paused  # auch aus der Pause heraus
+
+
+def test_pause_gesture_survives_short_dropouts(play_module):
+    m = play_module
+    seen = m.run(1.4, _hands_up(2)) + m.run(0.15, _hands_up(1))  # hintere Hand kurz verloren
+    assert _toggles(seen) == 0 and seen[-1][1] > 0.9  # schaltet nur, wenn beide oben sind
+    assert _toggles(m.run(0.1, _hands_up(2))) == 1
+
+
+def test_pause_gesture_ignores_camera_gap():
+    game, _, _, _ = _game()
+    assert not any(game.update_gesture(t, 2) for t in (0.0, 2.0, 2.03))  # dazwischen kein Bild
+
+
+def test_pause_gesture_can_be_switched_off():
+    game, _, _, _ = _game(pause_gesture=False)
+    assert not any(game.update_gesture(i / 30, 2) for i in range(90)) and not game.paused
+    game, _, _, _ = _game(pause_gesture_hold_s=0.5)
+    assert sum(game.update_gesture(i / 30, 2) for i in range(90)) == 1 and game.paused

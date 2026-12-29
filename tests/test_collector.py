@@ -206,6 +206,21 @@ def test_hand_raised_detects_only_arm_over_head():
     hidden = _raise_hand(stand, 0.8)
     hidden[16, 3] = 0.1  # Handgelenk nicht sichtbar
     assert not hand_raised(hidden)
+    both = _raise_hand(stand, 0.8)
+    both[15, 1] = both[16, 1]
+    assert (hand_raised(stand), hand_raised(_raise_hand(stand, 0.8)), hand_raised(both)) == (
+        0,
+        1,
+        2,
+    )
+    both[16, 3] = 0.1  # von der Seite verdeckt: zählt mit, solange die vordere Hand sichtbar ist
+    assert hand_raised(both) == 2
+    both[16, 1] = both[0, 1] - 0.01  # knapp über der Nase reicht für die zweite Hand …
+    assert hand_raised(both) == 2
+    both[16, 1] = both[0, 1] + 0.01  # … darunter nicht
+    assert hand_raised(both) == 1
+    both[15, 3] = 0.1
+    assert hand_raised(both) == 0
 
 
 def test_gesture_start_and_stop(tmp_path):

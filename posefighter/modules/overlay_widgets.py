@@ -90,7 +90,8 @@ def _arrow(cx: float, cy: float, s: float, direction: int) -> list[tuple[float, 
 
 def draw_lean_arrows(g, loco: dict, size: tuple[int, int], ahead: int, flash_dir: int = 0) -> None:
     """Großer Pfeil ← ● → in Bildrichtung (vor = ``ahead``): gefüllt bei HOLD, aufblitzend bei
-    Klick (``flash_dir`` schon in Bildrichtung), Umriss bei PENDING."""
+    Klick (``flash_dir`` schon in Bildrichtung), Umriss bei PENDING, gedimmt, solange das Netz
+    das Lehnen noch nicht bestätigt hat."""
     w, h = size
     s = h / 720.0
     cx, cy = w / 2, h - 130 * s
@@ -103,6 +104,8 @@ def draw_lean_arrows(g, loco: dict, size: tuple[int, int], ahead: int, flash_dir
             g.polygon(pts, GREEN, -1)
         elif flash_dir == d:
             g.polygon(pts, ORANGE, -1)
+        elif direction == d and not loco.get("confirmed", True):
+            g.polygon(pts, GREEN, -1, alpha=0.35)
         elif state == "pending" and direction == d:
             g.polygon(pts, YELLOW, max(2, int(4 * s)))
         else:
@@ -365,12 +368,18 @@ def draw_game(g, game: dict, size: tuple[int, int]) -> None:
         lines.insert(
             2, (game["side_auto"], 0.55, GREEN if "AUTO" in game["side_auto"] else GREY, 2)
         )
+    prog = float(game.get("gesture_progress", 0.0))
+    if prog > 0:
+        lines.insert(0, ("Hände oben halten …", 0.55, YELLOW, 2))
     sizes = [text_size(t, sc * s, th) for t, sc, _, th in lines]
     pw = max(w for w, _ in sizes) + 24 * s
     hs = [th_ + 12 * s for _, th_ in sizes]
     x0, y1 = 12 * s, h - 44 * s
     y0 = y1 - sum(hs) - 14 * s
     g.rectangle((x0, y0), (x0 + pw, y1), BLACK, -1, alpha=0.55)
+    if prog > 0:  # Pause-Geste: Fortschritt über dem Panel, wie bei der Aufnahme
+        g.rectangle((x0, y0 - 16 * s), (x0 + pw, y0), (70, 70, 70), -1)
+        g.rectangle((x0, y0 - 16 * s), (x0 + pw * prog, y0), YELLOW, -1)
     y = y0 + 4 * s
     for (t, sc, col, th), lh in zip(lines, hs, strict=True):
         y += lh

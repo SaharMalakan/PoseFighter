@@ -12,11 +12,12 @@ import time
 from SignalHub import Module
 
 from posefighter.config import cfg_get
-from posefighter.core.collector import Beeper
+from posefighter.core.collector import Beeper, hand_raised
 from posefighter.core.locomotion import (
     CALIBRATING,
     HeadLeanController,
     LeanCheck,
+    LeanConfirm,
     LocomotionConfig,
 )
 from posefighter.paths import resolve_path
@@ -30,7 +31,7 @@ class LocomotionModule(Module):
 
     def __init__(self) -> None:
         super().__init__(
-            inputSignals=["config", "features", "pose_status", "calibration"],
+            inputSignals=["config", "pose", "features", "pose_status", "calibration"],
             outputSchema={
                 "type": "object",
                 "properties": {"locomotion": {"type": "object"}, "action": {}},
@@ -45,7 +46,9 @@ class LocomotionModule(Module):
         self._check_done_t: float | None = None
         self.beeper = Beeper(False)
         self.classifier = None  # Aktionsnetz (live/play, wenn models/action existiert)
+        self.confirm: LeanConfirm | None = None  # Lehnen vom Netz bestätigt (net_confirm)
         self.game = None  # Spielsteuerung (nur --app play)
+        self._gesture_margin = 0.4  # wie bei der Aufnahme (collect.gesture_margin)
         self.hotkeys = None
         self._window_title = ""
         self._fg_title: str | None = None
@@ -72,6 +75,12 @@ class LocomotionModule(Module):
             self._prev["check"] = self.check.status()
         if app in ("live", "play"):
             self._load_classifier(cfg)
+        net = cfg_get(cfg, "locomotion.net_confirm", {})
+        if self.classifier is not None and net.get("enabled"):
+            # nur live: train.py bestimmt aus enter_threshold weiter die Labels für lean
+            self.confirm = LeanConfirm(net["prob"])
+            self.ctrl.cfg.enter_threshold = float(net["enter"])
+            self.ctrl.cfg.exit_threshold = float(net["exit"])
         if app == "play":
             self._start_game(cfg)
         return {"locomotion": self._prev, "action": None}
@@ -86,6 +95,7 @@ class LocomotionModule(Module):
             keys, cfg_get(cfg, "actions", {}), output, cfg_get(cfg, "projectile", {})
         )
         self._window_title = str(keys.get("window_title", "")).lower()
+        self._gesture_margin = float(cfg_get(cfg, "collect.gesture_margin", 0.4))
         output.start()
         self.hotkeys = Hotkeys()
         # Spiel und Pose teilen sich die CPU: PoseFighter „höher als normal“ (nicht „hoch“,
@@ -123,7 +133,15 @@ class LocomotionModule(Module):
         if self.hotkeys is not None:
             self.hotkeys.stop()
 
-    def _game_step(self, t_s: float, feats: dict, act: dict | None, loc: dict, ok: bool) -> dict:
+    def _game_step(
+        self,
+        t_s: float,
+        feats: dict,
+        act: dict | None,
+        loc: dict,
+        ok: bool,
+        pose: dict | None = None,
+    ) -> dict:
         from posefighter.core.action import foreground_title
 
         for key in self.hotkeys.poll():
@@ -135,6 +153,10 @@ class LocomotionModule(Module):
             elif key == "f9":
                 self.game.toggle_pause()
                 log.info("F9: %s", "Pause" if self.game.paused else "weiter")
+        visible = pose is not None and bool(pose.get("valid"))
+        hands = hand_raised(pose["lm_img"], self._gesture_margin) if visible else 0
+        if self.game.update_gesture(t_s, hands):
+            log.info("Pause-Geste: %s", "Pause" if self.game.paused else "weiter")
         title = foreground_title()
         if title != self._fg_title:
             self._fg_title = title
@@ -207,6 +229,12 @@ class LocomotionModule(Module):
             ankle_lift=feats.get("ankle_lift", 0.0),
             root_vel_y=float(vel[1]) if vel is not None else 0.0,
         )
+        stage_ms = (time.perf_counter_ns() - t0) / 1e6  # ohne Netz, das zählt als eigene Stufe
+        action = None
+        if self.classifier is not None:
+            action = self._classify(t_s, feats, cal, calibrated)
+        if self.confirm is not None:
+            self.confirm.update(out, action["probs"]["lean"] if action else 0.0)
         loc = out.to_dict()
         now = time.perf_counter_ns()
         loc.update(
@@ -215,7 +243,7 @@ class LocomotionModule(Module):
             frame_idx=int(feats.get("frame_idx", -1)),
             decision_ts_ns=now,
             latency_ms=(now - int(feats["ts_ns"])) / 1e6,
-            stage_ms=(now - t0) / 1e6,
+            stage_ms=stage_ms,
             enter_threshold=self.ctrl.cfg.enter_threshold,
             exit_threshold=self.ctrl.cfg.exit_threshold,
             early_press=self.ctrl.cfg.early_press,
@@ -233,10 +261,10 @@ class LocomotionModule(Module):
                 loc["check"] = self.check.status(t_s)
         out = {"locomotion": loc}
         if self.classifier is not None:
-            out["action"] = self._classify(t_s, feats, cal, calibrated)
+            out["action"] = action
         if self.game is not None:
             ok = data.get("pose_status") == "ok" and bool(feats.get("valid")) and calibrated
-            loc["game"] = self._game_step(t_s, feats, out.get("action"), loc, ok)
+            loc["game"] = self._game_step(t_s, feats, action, loc, ok, data.get("pose"))
         self._prev = loc
         return out
 

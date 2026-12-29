@@ -84,6 +84,7 @@ class LocomotionOutput:
     event_dir: int = 0  # Richtung des Lehnens, zu dem ``event`` gehört (auch mit early_press)
     gate_active: bool = False
     baseline: float = 0.0
+    confirmed: bool = True  # False: gelehnt, aber vom Netz noch nicht bestätigt (LeanConfirm)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -259,6 +260,36 @@ class HeadLeanController:
             return 0, None
         self._last_tap_t = t_s
         return self.direction, "tap"
+
+
+class LeanConfirm:
+    """Laufen erst, wenn das Aktionsnetz das Lehnen bestätigt (``locomotion.net_confirm``).
+
+    Der Kopfversatz gibt die Richtung, das Netz die Bestätigung: Beim Ducken kommt der Kopf auch
+    vor die Hüfte. Halten, Klick und Ereignis gehen erst weiter, wenn P(lean) seit Beginn dieses
+    Lehnens einmal ≥ ``prob`` war; danach bleibt das Laufen frei, bis ``move_hold`` wieder 0 ist.
+    """
+
+    def __init__(self, prob: float = 0.5) -> None:
+        self.prob = float(prob)
+        self._ok = False
+        self._late = False  # hold_start kam vor der Bestätigung → wird nachgereicht
+
+    def update(self, out: LocomotionOutput, p_lean: float) -> None:
+        """Ergebnis eines Frames des :class:`HeadLeanController` freigeben oder zurückhalten."""
+        if not (out.move_hold or out.direction or out.event):
+            self._ok = self._late = False
+            return
+        self._ok = self._ok or p_lean >= self.prob
+        if self._ok:
+            if self._late and out.event is None and out.state == HOLD:
+                out.event, out.event_dir = "hold_start", out.direction
+            self._late = False
+            return
+        self._late = self._late or out.event == "hold_start"
+        out.confirmed = False
+        out.move_hold = out.move_tap = out.event_dir = 0
+        out.event = None
 
 
 # ------------------------------------------------------------------------------------------

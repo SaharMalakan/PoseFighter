@@ -124,19 +124,22 @@ class Beeper:
             winsound.Beep(int(freq), int(ms))
 
 
-def hand_raised(lm_img: np.ndarray, margin: float = 0.4, min_visibility: float = 0.5) -> bool:
-    """Ein sichtbares Handgelenk liegt mindestens ``margin`` Rumpflängen über der Nase.
+def hand_raised(lm_img: np.ndarray, margin: float = 0.4, min_visibility: float = 0.5) -> int:
+    """Zahl der erhobenen Hände (0–2): Ein Handgelenk muss sichtbar mindestens ``margin``
+    Rumpflängen über der Nase liegen. Dann zählt das andere schon, wenn es über der Nase ist,
+    auch verdeckt: Von der Seite gilt die hintere Hand für MediaPipe fast immer als unsichtbar
+    und wird schräg zu tief geschätzt.
 
     Block (Unterarme vor dem Gesicht) und Schlag (Schulterhöhe) bleiben deutlich darunter."""
     lm = np.asarray(lm_img, np.float64)
     torso = abs(shoulder_mid(lm)[1] - hip_mid(lm)[1])
     if not np.isfinite(torso) or torso <= 0:
-        return False
-    nose_y = lm[NOSE, 1]
-    for w in (LEFT_WRIST, RIGHT_WRIST):
-        if lm[w, VIS] >= min_visibility and nose_y - lm[w, 1] >= margin * torso:
-            return True
-    return False
+        return 0
+    wrists = lm[[LEFT_WRIST, RIGHT_WRIST]]
+    height = (lm[NOSE, 1] - wrists[:, 1]) / torso
+    if not ((height >= margin) & (wrists[:, VIS] >= min_visibility)).any():
+        return 0
+    return int((height > 0).sum())
 
 
 def ensure_participant(path: Path, participant: str) -> bool:
@@ -279,7 +282,7 @@ class Collector:
         up = (
             pose is not None
             and bool(pose.get("valid"))
-            and hand_raised(pose["lm_img"], self.cfg.gesture_margin)
+            and hand_raised(pose["lm_img"], self.cfg.gesture_margin) > 0
         )
         if not up:
             self._hand_since, self._hand_latched = None, False

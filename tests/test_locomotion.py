@@ -330,3 +330,86 @@ def test_lean_check_counts_held_lean_in_lean_step():
     assert st["false"] == 0 and st["counter"] == "2/3"
     chk.update(3.0, {"state": "hold", "event": "hold_start", "event_dir": -1})
     assert chk.status()["false"] == 1  # falsche Richtung bleibt eine Fehlauslösung
+
+
+# ------------------------------------------------------------------ Bestätigung durch das Netz
+
+
+class FakeNet:
+    """Statt des Aktionsnetzes: P(lean) je Bild vorgeben."""
+
+    def __init__(self, p_lean):
+        self.p_lean = iter(p_lean)
+
+    def reset(self):
+        pass
+
+    def update(self, t_ms, feats, head_baseline=0.0):
+        p = next(self.p_lean)
+        return {"label": "lean" if p > 0.5 else "crouch", "prob": max(p, 1 - p),
+                "probs": {"lean": p, "crouch": 1 - p}}  # fmt: skip
+
+
+def _run_module(monkeypatch, d, p_lean=None, **net):
+    """Kopfversatz ``d`` je Bild durch ``LocomotionModule.step`` (config.yml, ohne Glättung);
+    ``p_lean=None``: kein Netz geladen."""
+    from posefighter.config import load_config
+    from posefighter.modules.locomotion import LocomotionModule
+
+    def load(self, cfg):
+        self.classifier = None if p_lean is None else FakeNet(p_lean)
+
+    monkeypatch.setattr(LocomotionModule, "_load_classifier", load)
+    cfg = load_config()
+    cfg["collect"]["beep"] = False
+    cfg["locomotion"]["one_euro"] = NO_SMOOTH
+    cfg["locomotion"]["net_confirm"].update(net)
+    module = LocomotionModule()
+    module.start({"config": cfg})
+    cal = {"state": "done", "count": 1, "result": {"head_baseline": 0.0}}
+    outs = []
+    for i, v in enumerate(d):
+        feats = {"ts_ns": round((1 + i / FPS) * 1e9), "head_offset": float(v), "valid": True}
+        data = {"features": feats, "pose_status": "ok", "calibration": cal}
+        outs.append(module.step(data)["locomotion"])
+    return outs
+
+
+def test_net_confirm_blocks_walking_without_lean(monkeypatch):
+    d = profile((0, 0.3), (0.5, 1.0), (0, 0.5))  # Kopf vorn wie beim Ducken
+    outs = _run_module(monkeypatch, d, np.full(len(d), 0.1))
+    assert {o["move_hold"] for o in outs} == {0} and not any(o["event"] for o in outs)
+    mid = outs[round(0.8 * FPS)]
+    assert mid["direction"] == 1 and not mid["confirmed"]  # Anzeige: gedimmter Pfeil
+    assert (mid["enter_threshold"], mid["exit_threshold"]) == (0.22, 0.13)
+    assert outs[-1]["confirmed"]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_net_confirm_once_is_enough_until_back(monkeypatch, sign):
+    d = sign * profile(
+        (0, 0.3), (0.25, 1.0), (0, 0.5), (0.25, 0.5)
+    )  # 0,25 < 0,30: tiefere Schwelle
+    p = np.full(len(d), 0.1)
+    on = round(0.8 * FPS)
+    p[on] = 0.5  # genau ein Bild, danach fällt P(lean) wieder
+    outs = _run_module(monkeypatch, d, p)
+    holds = np.array([o["move_hold"] for o in outs])
+    walking = np.flatnonzero(holds == sign)
+    assert walking[0] == on and (np.diff(walking) == 1).all()
+    assert (walking[-1] + 1) / FPS == pytest.approx(1.3 + 0.08, abs=1.5 / FPS)  # bis zurück
+    assert set(holds) == {0, sign}  # das nächste Lehnen braucht eine neue Bestätigung
+    events = [(i, o["event"], o["event_dir"]) for i, o in enumerate(outs) if o["event"]]
+    assert events == [(on, "hold_start", sign), (round(1.3 * FPS), "hold_end", sign)]
+
+
+@pytest.mark.parametrize("case", ["kein Netz", "abgeschaltet"])
+def test_without_net_confirm_as_before(monkeypatch, case):
+    d = profile((0, 0.3), (0.25, 0.5), (0.5, 1.0), (0.2, 0.3), (0, 0.5))
+    off = {} if case == "kein Netz" else {"p_lean": np.zeros(len(d)), "enabled": False}
+    outs = _run_module(monkeypatch, d, **off)
+    ref = run(make(early_press=True), d, t0=1.0)
+    assert [o["move_hold"] for o in outs] == [o.move_hold for o in ref]
+    assert [o["event"] for o in outs] == [o.event for o in ref]
+    assert outs[0]["enter_threshold"] == 0.30 and outs[0]["exit_threshold"] == 0.18
+    assert all(o["confirmed"] for o in outs)

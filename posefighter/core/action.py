@@ -204,6 +204,8 @@ HOLD_ACTIONS = ("crouch", "block")  # halten, solange erkannt
 BUTTONS = ("punch", "kick", "sp", "heavy")  # je Spielprofil; fehlt eine, ist sie nicht belegt
 LOGICAL_KEYS = ("up", "down", "forward", "back", *BUTTONS)
 EVENT_NAMES = {"special": "HADOUKEN", "super": "SUPER"}  # Anzeige „letzte Aktion“
+GESTURE_LOCK_S = 2.0  # so lange nach einer Pause-Geste zählt keine neue
+GESTURE_GAP_S = 0.2  # so lange darf die Pose beide Hände verlieren (hintere Hand verdeckt)
 
 _LETTER_ROWS = (("qwertyuiop", 0x10), ("asdfghjkl", 0x1E), ("zxcvbnm", 0x2C))
 _NUMPAD = (0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49)  # num0 … num9
@@ -460,8 +462,8 @@ class GameController:
     """Aktionen + Laufen → Spieltasten. „vor“ = zum Gegner: Spielerseite links → vor = rechts
     (F8 schaltet um); Block = zurück halten, Ducken = runter halten (beides = runter+zurück).
     Projektil: Hadouken, nach ``charge_s`` in gedrehter Haltung die Super.
-    Tasten nur, wenn nicht pausiert (F9), das Spiel vorne ist und eine kalibrierte Person im
-    Bild steht – sonst sofort alles los."""
+    Tasten nur, wenn nicht pausiert (F9 oder Pause-Geste), das Spiel vorne ist und eine
+    kalibrierte Person im Bild steht – sonst sofort alles los."""
 
     def __init__(
         self,
@@ -495,6 +497,13 @@ class GameController:
         self.charge_s = float(pc.get("charge_s", 0.8))
         self._turned_t: float | None = None  # Beginn des Aufladens (gedrehte Haltung)
         self.events = ActionEvents(ActionEventConfig.from_dict(actions_cfg))
+        ac = actions_cfg or {}
+        self.pause_gesture = bool(ac.get("pause_gesture", True))
+        self.pause_gesture_hold_s = float(ac.get("pause_gesture_hold_s", 1.5))
+        self._hands_t: float | None = None  # Beginn der Pause-Geste
+        self._hands_seen = -np.inf  # zuletzt beide Hände oben
+        self._hands_used = False  # schon umgeschaltet: erst wieder, wenn die Hände unten waren
+        self._hands_lock = -np.inf
         self.output = output
         self.paused = False
         self.last_event: str | None = None
@@ -530,6 +539,23 @@ class GameController:
     def toggle_pause(self) -> None:
         self.paused = not self.paused
         self.release()
+
+    def update_gesture(self, t_s: float, hands: int) -> bool:
+        """Pause-Geste: beide Hände ``pause_gesture_hold_s`` über dem Kopf → :meth:`toggle_pause`
+        wie F9, auch zum Weiterspielen (``True`` genau im Bild des Umschaltens)."""
+        if t_s - self._hands_seen > GESTURE_GAP_S:
+            self._hands_t, self._hands_used = None, False
+        if hands < 2 or not self.pause_gesture:
+            return False
+        self._hands_seen = t_s
+        if not self._hands_used and t_s >= self._hands_lock:
+            self._hands_t = t_s if self._hands_t is None else self._hands_t
+            if t_s - self._hands_t >= self.pause_gesture_hold_s:
+                self._hands_t, self._hands_used = None, True
+                self._hands_lock = t_s + GESTURE_LOCK_S
+                self.toggle_pause()
+                return True
+        return False
 
     def release(self) -> None:
         self.events.reset()
@@ -604,6 +630,11 @@ class GameController:
             "keys": sorted(self.output.pressed),
             "event": self.last_event,
             "latency_ms": self.output.latency_ms,
+            "gesture_progress": (
+                min(1.0, (t_s - self._hands_t) / max(self.pause_gesture_hold_s, 1e-6))
+                if self._hands_t is not None
+                else 0.0
+            ),
         }
 
 
