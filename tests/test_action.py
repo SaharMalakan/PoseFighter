@@ -148,13 +148,13 @@ KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "punch": "
         "tap_ms": 60, "jump_ms": 100, "step_ms": 33}  # fmt: skip
 
 
-def _game(**actions):
+def _game(keys=KEYS, projectile=None, **actions):
     from posefighter.core.action import GameController, KeyOutput
 
     clock = FakeClock()
     sender = FakeSender(clock)
     out = KeyOutput(sender, watchdog_s=0.4, clock=clock)
-    return GameController(KEYS, actions, out), out, sender, clock
+    return GameController(keys, actions, out, projectile), out, sender, clock
 
 
 def _act(label, p=0.9, turned=False):
@@ -270,3 +270,256 @@ def test_unknown_key_name_raises():
 
     with pytest.raises(ValueError):
         GameController({**KEYS, "punch": "ü"}, {}, KeyOutput(FakeSender(FakeClock())))
+
+
+# ------------------------------------------------------------------ Spielprofile, Super, Tastentest
+
+GAMES = ("sf6", "sf6_classic", "sfa3")
+
+
+def _main_module():
+    """main.py liegt neben dem Paket und ist nicht installiert → über den Pfad laden."""
+    import importlib.util
+
+    from posefighter.paths import PROJECT_ROOT
+
+    spec = importlib.util.spec_from_file_location("posefighter_main", PROJECT_ROOT / "main.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _start_config(monkeypatch, *argv):
+    """Config wie beim Start: einmal für die Modulauswahl, einmal im SignalHub-ConfigParser."""
+    mod = _main_module()
+    monkeypatch.setattr("sys.argv", ["main.py", *argv])
+    parser = mod.build_parser()
+    config_parser = mod.ConfigParser(parser)
+    parser.set_defaults(cfg=str(mod.PROJECT_ROOT / "config.yml"))
+    mod.apply_game_profile(parser)
+    return mod.resolve_config(parser), config_parser.start({})["config"]
+
+
+def _profile_keys(name):
+    from posefighter.config import load_config, profile_overrides, set_nested
+
+    cfg = load_config()
+    for key, value in profile_overrides(cfg, "game_profiles", name).items():
+        set_nested(cfg, key, value)
+    return cfg["keys"]
+
+
+def _run(game, out, clock, seconds, **kw):
+    """Uhr in 2-ms-Schritten weiter, alle 30 ms ein Bild; liefert alle gedrückten Mengen."""
+    seen = []
+    act = kw.get("act", _act("idle"))
+    for i in range(round(seconds / 0.002)):
+        clock.t = round(clock.t + 0.002, 3)
+        if i % 15 == 14:
+            game.update(clock.t, act, kw.get("move", 0), True, True, turned=kw.get("turned", False))
+        out.tick()
+        if not seen or seen[-1] != out.pressed:
+            seen.append(set(out.pressed))
+    return seen
+
+
+def test_profile_default_is_sf6_and_reaches_signalhub(monkeypatch):
+    for cfg in _start_config(monkeypatch):
+        assert cfg["game"] == "sf6" and cfg["keys"]["window_title"] == "Street Fighter 6"
+        assert (cfg["keys"]["punch"], cfg["keys"]["kick"], cfg["keys"]["sp"]) == ("j", "k", "i")
+        assert cfg["keys"]["super_steps"] == [["sp", "heavy"]]
+        assert cfg["side_auto"]["mode"] == "shadow"
+
+
+def test_profile_sfa3_same_keys_as_before(monkeypatch):
+    for cfg in _start_config(monkeypatch, "--game", "sfa3"):
+        k = cfg["keys"]
+        old = {"up": "w", "down": "s", "left": "a", "right": "d", "punch": "k", "kick": "space",
+               "window_title": "CapcomArcade2ndStadium", "player_side": "left", "tap_ms": 60,
+               "jump_ms": 100, "step_ms": 33, "watchdog_s": 0.4}  # fmt: skip
+        assert {n: k[n] for n in old} == old
+        assert k["super_steps"] == [["down"], ["down", "forward"], ["forward"], ["down"],
+                                    ["down", "forward"], ["forward", "punch"]]  # fmt: skip
+        assert "sp" not in k and cfg["side_auto"]["mode"] == "off"
+
+
+def test_cli_beats_profile_and_unknown_profile_fails(monkeypatch, capsys):
+    for cfg in _start_config(monkeypatch, "--game", "sfa3", "--side_auto.mode", "on"):
+        assert cfg["side_auto"]["mode"] == "on" and cfg["keys"]["kick"] == "space"
+    with pytest.raises(SystemExit):
+        _start_config(monkeypatch, "--game", "tekken")
+    assert "sf6, sf6_classic, sfa3" in capsys.readouterr().err
+
+
+def test_config_readable_with_windows_codepage():
+    """SignalHub öffnet config.yml ohne encoding → einzelne Zeichen brechen den Start ab."""
+    from posefighter.config import DEFAULT_CONFIG
+
+    DEFAULT_CONFIG.read_bytes().decode("cp1252")
+
+
+def test_steps_without_key_raise():
+    from posefighter.core.action import GameController, KeyOutput
+
+    for steps in ({"super_steps": [["sp", "heavy"]]}, {"hadouken_steps": [["quatsch"]]}):
+        with pytest.raises(ValueError, match="keine Taste"):
+            GameController({**KEYS, **steps}, {}, KeyOutput(None))
+    keys = {k: v for k, v in _profile_keys("sf6").items() if k != "kick"}
+    game, out, _, _ = _game(keys)  # fehlende Taste = nicht belegt, kein Fehler
+    game.update(0.0, _act("kick"), 0, True, True)
+    game.update(0.03, _act("kick"), 0, True, True)
+    assert out.pressed == set() and game.last_event is None
+
+
+@pytest.mark.parametrize("action, keys", [("special", {"i"}), ("super", {"i", "k"})])
+@pytest.mark.parametrize("before", ["laufen", "block", "ducken", "sprung", "tritt"])
+def test_sf6_special_and_super_run_alone(before, action, keys):
+    """Richtung + Spezial wäre in Modern ein anderer Angriff, Schwer + Spezial die Super."""
+    game, out, _, clock = _game(_profile_keys("sf6"), impulse_frames=1)
+    act = _act({"block": "block", "ducken": "crouch", "sprung": "jump", "tritt": "kick"}.get(
+        before, "idle"))  # fmt: skip
+    move = 1 if before == "laufen" else 0
+    game.update(0.0, act, move, True, True)
+    assert out.pressed  # Taste liegt noch an, wenn die Folge beginnt
+    clock.t = 0.03
+    game.update(clock.t, act, move, True, True)
+    assert out.play(game.sequence(action), exclusive=True)
+    assert out.pressed == keys
+    assert not out.play(game.sequence("kick"))  # solange sie läuft, startet keine andere
+    assert not out.play(game.sequence("super"), exclusive=True)
+    for ms in range(2, 58, 2):
+        clock.t = 0.03 + ms / 1000
+        out.set_hold({"d", "s"})
+        out.tick()
+        assert out.pressed == keys
+    clock.t = 0.03 + 0.062
+    out.tick()
+    assert out.pressed == {"d", "s"}  # danach gelten wieder die Halte-Tasten
+
+
+@pytest.mark.parametrize("turned_s, keys", [(0.4, {"i"}), (1.0, {"i", "k"})])
+def test_sf6_projectile_runs_alone_in_game(turned_s, keys):
+    """Derselbe Fall über update(): Block (zurück halten) ruht während Hadouken und Super."""
+    game, out, _, clock = _game(_profile_keys("sf6"), impulse_frames=1)
+    block = _act("block", turned=True)
+    assert {"a"} in _run(game, out, clock, turned_s, act=block, turned=True)
+    push = _act("punch", turned=True)
+    push["probs"]["block"] = 0.9  # Block wird weiter erkannt
+    seen = _run(game, out, clock, 0.12, act=push, move=-1, turned=True)
+    assert seen[0] == {"a"} and keys in seen and seen[-1] == {"a"}
+    assert all(s in ({"a"}, keys) for s in seen)
+
+
+@pytest.mark.parametrize("turned_s, event", [(0.4, "HADOUKEN"), (1.0, "SUPER")])
+def test_module_passes_turned_to_game(monkeypatch, turned_s, event):
+    from types import SimpleNamespace
+
+    from posefighter.modules.locomotion import LocomotionModule
+
+    monkeypatch.setattr("posefighter.core.action.foreground_title", lambda: "Street Fighter 6")
+    game, _, _, clock = _game(_profile_keys("sf6"), impulse_frames=1)
+    module = SimpleNamespace(game=game, hotkeys=SimpleNamespace(poll=list), side_auto=None,
+                             _window_title="street fighter 6", _fg_title=None)  # fmt: skip
+    feats = {"ts_ns": 1, "turned": True}
+    for act in (_act("idle"), _act("punch", turned=True)):
+        status = LocomotionModule._game_step(module, clock.t, feats, act, {}, True)
+        clock.t += turned_s
+    assert status["event"] == event
+
+
+@pytest.mark.parametrize("name", GAMES)
+def test_never_forward_and_back(name):
+    rng = np.random.default_rng(0)
+    labels = ("idle", "lean", "jump", "crouch", "punch", "kick", "block", "special")
+    game, out, _, clock = _game(_profile_keys(name), impulse_frames=1)
+    fired = set()
+    for _ in range(400):
+        turned = bool(rng.random() < 0.5)
+        act = _act(str(rng.choice(labels)), 0.95, turned)
+        for pressed in _run(game, out, clock, 0.06, act=act, move=int(rng.integers(-1, 2)),
+                            turned=turned):  # fmt: skip
+            assert not {"a", "d"} <= pressed
+        fired.add(game.last_event)
+        if rng.random() < 0.05:
+            game.toggle_side()
+    assert {"punch", "kick", "jump", "HADOUKEN"} <= fired
+
+
+@pytest.mark.parametrize(
+    "turned_s, projectile, expected",
+    [(0.4, {"charge_s": 0.8}, "HADOUKEN"), (1.0, {"charge_s": 0.8}, "SUPER"),
+     (1.0, {"charge_s": 0.8, "super": False}, "HADOUKEN")],
+)  # fmt: skip
+@pytest.mark.parametrize("name", GAMES)
+def test_charged_super(name, turned_s, projectile, expected):
+    game, out, sender, clock = _game(_profile_keys(name), projectile, impulse_frames=1)
+    _run(game, out, clock, 0.5)
+    _run(game, out, clock, turned_s, turned=True)
+    before = len(sender.events)
+    st = game.update(clock.t + 0.01, _act("punch", turned=True), 0, True, True, turned=True)
+    assert st["event"] == expected
+    assert (st["charge"] is None) == (projectile.get("super") is False)
+    _run(game, out, clock, 0.3, turned=True)
+    downs = [k for _, k, d in sender.events[before:] if d]
+    steps = game.super_steps if expected == "SUPER" else game.hadouken_steps
+    button = game.phys("punch")
+    if name == "sf6":
+        assert downs == (["i", "k"] if expected == "SUPER" else ["i"])
+    else:  # ↘ → →: „vor“ bleibt liegen, wird also nicht noch einmal gedrückt
+        assert downs == [*("sdsd" if expected == "SUPER" else "sd"), button]
+    assert downs[-1] in {game.phys(x) for x in steps[-1]}
+    # danach neu aufladen: der nächste Stoß direkt hinterher ist wieder ein Hadouken
+    st = game.update(clock.t + 0.01, _act("punch", turned=True), 0, True, True, turned=True)
+    assert st["event"] == "HADOUKEN"
+    assert game.update(clock.t + 0.02, _act("idle"), 0, True, True)["charge"] is None
+
+
+def _keytest(name, titles):
+    from posefighter.core.action import run_keytest
+
+    keys = _profile_keys(name)
+    game, out, sender, clock = _game(keys)
+    said = []
+
+    def sleep(s):
+        for _ in range(max(1, round(s / 0.002))):
+            clock.t += 0.002
+            out.tick()
+
+    done = run_keytest(
+        game, keys["window_title"], lambda: titles(clock.t), said.append, clock, sleep
+    )
+    return done, said, sender, out
+
+
+def test_keytest_sends_nothing_without_game_window():
+    done, said, sender, _ = _keytest("sf6", lambda t: "Editor")
+    assert not done and sender.events == [] and "Editor" in said[-1]
+    done, _, sender, out = _keytest("sf6", lambda t: "Street Fighter 6" if t < 5.2 else "Editor")
+    assert not done and out.pressed == set()  # Fenster weg → sofort alles los
+    assert [k for _, k, d in sender.events if d] == ["d"]
+
+
+@pytest.mark.parametrize(
+    "name, downs",
+    [("sf6", ["d", "a", "s", "w", "j", "k", "i", "i", "k", "a"]),
+     ("sf6_classic", [*"daswi", "k", *"sdi", *"sdsdi", "a"]),
+     ("sfa3", [*"daswk", "space", *"sdk", *"sdsdk", "a"])],
+)  # fmt: skip
+def test_keytest_runs_every_action(name, downs):
+    done, said, sender, out = _keytest(name, lambda t: "Street Fighter 6 CapcomArcade2ndStadium")
+    assert done and out.pressed == set()
+    assert [k for _, k, d in sender.events if d] == downs
+    starts = [s for s in said if s.startswith("jetzt: ")]
+    assert len(starts) == 9
+    if name == "sf6":
+        assert starts[4] == "jetzt: SCHLAG → j = Mittel"
+
+
+@pytest.mark.parametrize("name", GAMES)
+def test_readme_has_key_table(name, capsys):
+    from posefighter.core.action import main
+    from posefighter.paths import PROJECT_ROOT
+
+    assert main(["--keytest", "--table", "--game", name]) == 0
+    assert capsys.readouterr().out.strip() in (PROJECT_ROOT / "README.md").read_text("utf-8")

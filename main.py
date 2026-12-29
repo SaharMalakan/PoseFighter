@@ -2,7 +2,8 @@
 
 Beispiele:
     uv run python main.py                                   # --app live
-    uv run python main.py --app play --camera_side left     # Spiel per Pose (Tasten)
+    uv run python main.py --app play --camera_side left     # Spiel per Pose (Tasten), SF6
+    uv run python main.py --app play --camera_side left --game sfa3
     uv run python main.py --app collect --collect.participant P01 \
         --collect.protocol protocols/basis.yml
     uv run python main.py --mode record --recorder.file record/test.pickle
@@ -21,7 +22,7 @@ os.environ.setdefault("GLOG_minloglevel", "2")  # MediaPipe-Logspam auf stderr r
 
 from SignalHub import ConfigParser, Engine
 
-from posefighter.config import load_config
+from posefighter.config import load_config, profile_overrides, set_nested
 from posefighter.modules.camera_module import CameraModule
 from posefighter.modules.data_collector import DataCollector
 from posefighter.modules.locomotion import LocomotionModule
@@ -47,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Alle CLI-Argumente in Punktnotation. Default ist immer ``None`` = Wert aus config.yml."""
     p = argparse.ArgumentParser("PoseFighter", description=__doc__)
     p.add_argument("--app", choices=["live", "collect", "play"])
+    p.add_argument("--game", help="Spielprofil aus config.yml: sf6 | sf6_classic | sfa3")
     p.add_argument("--mode", choices=["none", "record", "replay"])
     p.add_argument("--camera_side", choices=["left", "right"], help="Kamera links/rechts von mir")
     p.add_argument("--recorder.file")
@@ -88,12 +90,20 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _set_nested(cfg: dict[str, Any], dotted: str, value: Any) -> None:
-    node = cfg
-    *parents, last = dotted.split(".")
-    for part in parents:
-        node = node.setdefault(part, {})
-    node[last] = value
+def apply_game_profile(parser: argparse.ArgumentParser) -> None:
+    """Werte des Spielprofils (``--game``, sonst ``game`` aus config.yml) als Parser-Defaults.
+
+    So gelten sie hier und im SignalHub-ConfigParser, und CLI-Argumente haben weiter Vorrang.
+    """
+    args = vars(parser.parse_args())
+    cfg = load_config(args["cfg"])
+    name = args["game"] or cfg.get("game")
+    if not name:
+        return
+    try:
+        parser.set_defaults(**profile_overrides(cfg, "game_profiles", name))
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 def resolve_config(parser: argparse.ArgumentParser) -> dict[str, Any]:
@@ -102,7 +112,7 @@ def resolve_config(parser: argparse.ArgumentParser) -> dict[str, Any]:
     cfg = load_config(args["cfg"])
     for key, value in args.items():
         if value is not None:
-            _set_nested(cfg, key, value)
+            set_nested(cfg, key, value)
     return cfg
 
 
@@ -135,8 +145,9 @@ def main() -> int:
     parser = build_parser()
     config_parser = ConfigParser(parser)  # registriert --cfg
     parser.set_defaults(cfg=str(PROJECT_ROOT / "config.yml"))
+    apply_game_profile(parser)
     cfg = resolve_config(parser)
-    log.info("Starte app=%s mode=%s", cfg.get("app"), cfg.get("mode"))
+    log.info("Starte app=%s mode=%s game=%s", cfg.get("app"), cfg.get("mode"), cfg.get("game"))
     modules = build_modules(cfg, config_parser)
     Engine(modules=modules, signals={}).run({})
     return 0

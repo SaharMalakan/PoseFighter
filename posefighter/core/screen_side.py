@@ -93,6 +93,8 @@ class SideConfig:
     def from_dict(cls, d: Mapping[str, Any] | None) -> SideConfig:
         names = {f.name for f in fields(cls)}
         kw = {k: v for k, v in (d or {}).items() if k in names and v is not None}
+        if isinstance(kw.get("mode"), bool):  # YAML liest on/off ohne Anführungszeichen so
+            kw["mode"] = "on" if kw["mode"] else "off"
         if "band_y" in kw:
             kw["band_y"] = tuple(kw["band_y"])
         if "start_boxes" in kw:

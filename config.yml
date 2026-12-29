@@ -4,6 +4,7 @@
 
 applicationame: PoseFighter   # (sic) SignalHub liest diesen Schlüssel – nur als QSettings-Name, nicht als Fenstertitel
 app: live                     # live (mit geführtem Check im Bild) | collect | play (Tasten fürs Spiel)
+game: sf6                     # Spielprofil aus game_profiles (--game sf6 | sf6_classic | sfa3)
 mode: none                    # none | record | replay (SignalHub)
 engine:
   speed: 5                    # 5 = "Realtime" (QTimer 1 ms); die Kamera taktet die Pipeline
@@ -119,6 +120,8 @@ projectile:                   # Projektil = Körper um 90° gedreht, Brust zur K
   push_speed: 3.0             # Stoß: schnellere Hand Richtung TV > 3 Rumpflängen/s …
   push_reach: 0.6             # … und danach Handgelenk > 0,6 vor der Schultermitte
   push_window_s: 0.4
+  super: true                 # --app play: aufgeladen → Super; false = immer das normale Projektil
+  charge_s: 0.8               # so lange gedreht = aufgeladen (Balken voll, „SUPER READY“)
 
 check:                        # geführter Check in der Live-Ansicht (Anweisung + Zähler im Bild)
   protocol: protocols/check.yml
@@ -149,33 +152,67 @@ action:                       # Aktionsnetz live (Teil 2/3): erkannte Aktion gro
   model: models/action        # model.json + model.pt aus posefighter.train; fehlt es → ohne Erkennung
   show: true
 
-keys:                         # --app play (Teil C): Tasten fürs Spiel per SendInput (Scancodes); Belegung wie im
-                              # Stadium-Menü. Namen: a–z, 0–9, num0–num9, up/down/left/right, space, enter,
-                              # lshift, rshift, lctrl, lalt, comma, period (US-Position: y/z auf QWERTZ vertauscht)
-  window_title: "CapcomArcade2ndStadium"     # (geprüft 2026-11-30) Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
+keys:                         # --app play (Teil C): Tasten per SendInput (Scancodes). Hier nur das Gemeinsame,
+                              # Schlag, Tritt, Folgen und Fenstertitel stehen je Spiel in game_profiles.
+                              # Namen: a–z, 0–9, num0–num9, up/down/left/right, space, enter, lshift, rshift,
+                              # lctrl, lalt, comma, period (US-Position: y/z auf QWERTZ vertauscht)
   player_side: left           # meine Figur startet links (vor = rechts); F8 schaltet um, F9 = Pause
-  up: w                       # Stadium-Standard Typ 1 (Tastatur): Bewegen W/S/A/D
+  up: w
   down: s
   left: a
   right: d
-  punch: k                    # mittlerer Schlag (leicht i, hart o)
-  kick: space                 # mittlerer Tritt (leicht j, hart p)
-                              # NICHT belegen: rctrl (Münze), lshift (Spielmenü), enter (Start)
   tap_ms: 60                  # Schlag/Tritt antippen
   jump_ms: 100                # hoch antippen
-  step_ms: 33                 # Projektil: Dauer je Schritt (der letzte mit Schlag: tap_ms)
-  # Projektil = Super-Eingabe ↓ ↘ → ↓ ↘ → + Schlag: Balken voll → Max-Attacke (Shinku-Hadouken),
-  # sonst erkennt das Spiel im Ende ↓ ↘ → + Schlag das normale Hadouken. Nur Hadouken (0,1 s schneller):
-  # [[down], [down, forward], [forward, punch]]
-  special_steps: [[down], [down, forward], [forward], [down], [down, forward], [forward, punch]]
+  step_ms: 33                 # Hadouken/Super: Dauer je Schritt (der letzte: tap_ms)
   watchdog_s: 0.4             # so lange kein neues Kamerabild → alle Tasten los
+
+game_profiles:                # je Spiel „Punktschlüssel: Wert“, überschreibt beim Start die Werte in dieser Datei
+                              # (CLI-Argumente gewinnen weiter). label… = Name im Spiel (Tastentest, Tabelle, Panel).
+                              # Prüfen im Spiel: uv run python -m posefighter.core.action --keytest --game sf6
+  sf6:                        # Street Fighter 6, Steuerung Modern, Tastatur auf Standard
+    keys.label: "SF6 MODERN"
+    keys.window_title: "Street Fighter 6"    # Tasten nur, wenn das Fenster vorne diesen Text im Titel hat
+    keys.punch: j
+    keys.label_punch: "Mittel"
+    keys.kick: k
+    keys.label_kick: "Schwer"
+    keys.sp: i
+    keys.label_sp: "Spezial"
+    keys.heavy: k             # dieselbe Taste wie kick, nur für die Super
+    keys.label_heavy: "Schwer"
+    keys.hadouken_steps: [[sp]]              # Spezial ohne Richtung (mit Richtung = anderer Angriff)
+    keys.super_steps: [[sp, heavy]]          # Spezial + Schwer ohne Richtung = Super Stufe 1
+    side_auto.mode: "shadow"  # nach bestandenem Test "on" (mit Anführungszeichen)
+  sf6_classic:                # Street Fighter 6, Steuerung Classic, Tastatur auf Standard
+    keys.label: "SF6 CLASSIC"
+    keys.window_title: "Street Fighter 6"
+    keys.punch: i
+    keys.label_punch: "Mittlerer Schlag"
+    keys.kick: k
+    keys.label_kick: "Mittlerer Tritt"
+    keys.hadouken_steps: [[down], [down, forward], [forward, punch]]
+    keys.super_steps: [[down], [down, forward], [forward], [down], [down, forward], [forward, punch]]
+    side_auto.mode: "shadow"
+  sfa3:                       # Street Fighter Alpha 3 im Capcom Arcade 2nd Stadium, Standard Typ 1
+    keys.label: "SFA3"
+    keys.window_title: "CapcomArcade2ndStadium"   # (geprüft 2026-11-30)
+    keys.punch: k             # leicht i, hart o
+    keys.label_punch: "Mittlerer Schlag"
+    keys.kick: space          # leicht j, hart p
+    keys.label_kick: "Mittlerer Tritt"
+                              # NICHT belegen: rctrl (Münze), lshift (Spielmenü), enter (Start)
+    keys.hadouken_steps: [[down], [down, forward], [forward, punch]]
+    # Super ↓ ↘ → ↓ ↘ → + Schlag: Balken voll → Max-Attacke (Shinku-Hadouken), sonst erkennt das
+    # Spiel im Ende ↓ ↘ → + Schlag das normale Hadouken
+    keys.super_steps: [[down], [down, forward], [forward], [down], [down, forward], [forward, punch]]
+    side_auto.mode: "off"     # Bild dort nie getestet, Seite von Hand mit F8
 
 side_auto:                    # --app play: Seitenwechsel automatisch aus dem Spielbild
                               # (core/screen_side.py). Liest nur Pixel (dxcam), nie Fokus, kein Overlay.
                               # F8 bleibt Notknopf und gilt als Wahrheit. Auswertung:
                               # uv run python -m posefighter.core.screen_side --eval <E2-Ordner>
-  mode: shadow                # off | shadow (rechnen + loggen, nicht umschalten) | on. SF6: shadow → on
-                              # nach bestandenem Test; SFA3 (Stadium): off (Bild dort nie getestet)
+  mode: shadow                # off | shadow (rechnen + loggen, nicht umschalten) | on
+                              # gilt nur, wenn das Spielprofil nichts setzt; umschalten in game_profiles
   window_title: "Street Fighter 6"   # eigener Fenstertitel fürs Mitlesen (keys.window_title = Tasten)
   start_side: left            # Tastatur = 1P links (E2, 20.12.2026)
   rate_hz: 8

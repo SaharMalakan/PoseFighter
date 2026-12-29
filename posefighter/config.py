@@ -30,3 +30,22 @@ def cfg_get(cfg: dict[str, Any] | None, key: str, default: Any = None) -> Any:
             return default
         node = node[part]
     return default if node is None else node
+
+
+def set_nested(cfg: dict[str, Any], dotted: str, value: Any) -> None:
+    """Setzt einen Wert in Punktnotation, z. B. ``set_nested(cfg, "camera.width", 1280)``."""
+    node = cfg
+    *parents, last = dotted.split(".")
+    for part in parents:
+        node = node.setdefault(part, {})
+    node[last] = value
+
+
+def profile_overrides(cfg: dict[str, Any], section: str, name: str) -> dict[str, Any]:
+    """Werte eines Profils aus ``cfg[section][name]`` als flaches ``{Punktschlüssel: Wert}``."""
+    profiles = cfg.get(section) or {}
+    if name not in profiles:
+        raise ValueError(
+            f"{section}: Profil {name!r} gibt es nicht (erlaubt: {', '.join(profiles)})"
+        )
+    return dict(profiles[name] or {})

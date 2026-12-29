@@ -337,11 +337,16 @@ class Overlay(Module):
             # der frontal vor dem Laptop sitzt, „gedreht“ aus); grüner Hinweis rechts, keine
             # rote Warnung in der Mitte (dort liegen Warnungen und Anleitung)
             if feats_hud.get("turned") and status == "ok" and feats_hud.get("calibrated"):
-                text = "PROJEKTIL!" if feats_hud.get("push") else "PROJEKTIL BEREIT"
+                charge = game.get("charge")  # nur im Spiel: Aufladen der Super 0…1
+                ready = "SUPER READY" if charge == 1.0 else "PROJEKTIL BEREIT"
+                text = "PROJEKTIL!" if feats_hud.get("push") else ready
                 tw, th = text_size(text, 1.1 * s, 3)
                 x0, y0 = size[0] - tw - 40 * s, 200 * s
                 g.rectangle((x0 - 14 * s, y0 - th - 14 * s), (x0 + tw + 14 * s, y0 + 14 * s),
                             (0, 90, 0), -1, alpha=0.7)  # fmt: skip
+                if charge is not None:
+                    g.rectangle((x0, y0 + 18 * s), (x0 + tw, y0 + 28 * s), (70, 70, 70), -1)
+                    g.rectangle((x0, y0 + 18 * s), (x0 + tw * charge, y0 + 28 * s), YELLOW, -1)
                 draw_text(g, text, (x0, y0), 1.1 * s, WHITE, 3, False)
             if feats_hud.get("facing_mismatch"):
                 self._warning(g, "Kameraseite falsch eingestellt? (--camera_side)", size, row + 1)

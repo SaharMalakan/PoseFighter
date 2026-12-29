@@ -180,5 +180,7 @@ def test_screen_side_off_on_error_and_retry():
 def test_from_dict_validates():
     with pytest.raises(ValueError):
         SideConfig.from_dict({"mode": "maybe"})
+    assert SideConfig.from_dict({"mode": True}).mode == "on"  # YAML: on ohne Anführungszeichen
+    assert SideConfig.from_dict({"mode": False}).mode == "off"
     cfg = SideConfig.from_dict({"start_boxes": {"left": [0.1, 0.3], "right": [0.7, 0.9]}})
     assert cfg.start_boxes["left"] == (0.1, 0.3)

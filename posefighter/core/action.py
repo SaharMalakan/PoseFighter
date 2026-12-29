@@ -5,17 +5,22 @@ Funktionen: :func:`frame_features` auf den Ausgaben von ``normalize_sequence`` (
 bzw. ``FeatureExtractor.features`` (live, ein Frame), dann :func:`make_window` am aktuellen
 Zeitpunkt. Das Fenster wird über die Capture-Zeitstempel auf feste Zeitpunkte interpoliert –
 das Netz sieht dasselbe, egal ob die Kamera 16 oder 30 FPS liefert.
+
+Tastentest im Spiel (Teil C, ohne Kamera):
+    uv run python -m posefighter.core.action --keytest [--game sf6] [--table]
 """
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import json
 import logging
+import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -196,7 +201,9 @@ class ActionClassifier:
 
 IMPULSE_ACTIONS = ("punch", "kick", "jump", "special")  # einmal auslösen, dann Sperre
 HOLD_ACTIONS = ("crouch", "block")  # halten, solange erkannt
-LOGICAL_KEYS = ("up", "down", "forward", "back", "punch", "kick")
+BUTTONS = ("punch", "kick", "sp", "heavy")  # je Spielprofil; fehlt eine, ist sie nicht belegt
+LOGICAL_KEYS = ("up", "down", "forward", "back", *BUTTONS)
+EVENT_NAMES = {"special": "HADOUKEN", "super": "SUPER"}  # Anzeige „letzte Aktion“
 
 _LETTER_ROWS = (("qwertyuiop", 0x10), ("asdfghjkl", 0x1E), ("zxcvbnm", 0x2C))
 _NUMPAD = (0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49)  # num0 … num9
@@ -218,8 +225,7 @@ SCANCODES: dict[str, tuple[int, bool]] = {
     "comma": (0x33, False),
     "period": (0x34, False),
 }
-DEFAULT_KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "punch": "s",
-                "kick": "x"}  # fmt: skip
+DEFAULT_KEYS = {"up": "up", "down": "down", "left": "left", "right": "right"}
 
 
 class _KeybdInput(ctypes.Structure):
@@ -309,9 +315,14 @@ class KeyOutput:
         steps: Sequence[tuple[float, set[str]]],
         exclusive: bool = False,
         src_ts_ns: int | None = None,
-    ) -> None:
-        """Folge ``[(Dauer_ms, Tasten), …]``; ``exclusive``: Halte-Tasten solange aussetzen."""
+    ) -> bool:
+        """Folge ``[(Dauer_ms, Tasten), …]``; ``exclusive``: läuft allein (Halte-Tasten ruhen,
+        andere Folgen enden). Solange sie läuft, startet keine andere → ``False``."""
         with self._lock:
+            if any(seq["exclusive"] for seq in self._seqs):
+                return False
+            if exclusive:
+                self._seqs.clear()
             now = self.clock()
             seq: dict[str, Any] = {
                 "steps": [(d / 1000.0, frozenset(k)) for d, k in steps],
@@ -322,6 +333,7 @@ class KeyOutput:
             self._seqs.append(seq)
             self._src = src_ts_ns or self._src
             self._apply(self._target(now))
+            return True
 
     def tick(self, now: float | None = None) -> None:
         with self._lock:
@@ -447,14 +459,20 @@ class ActionEvents:
 class GameController:
     """Aktionen + Laufen → Spieltasten. „vor“ = zum Gegner: Spielerseite links → vor = rechts
     (F8 schaltet um); Block = zurück halten, Ducken = runter halten (beides = runter+zurück).
+    Projektil: Hadouken, nach ``charge_s`` in gedrehter Haltung die Super.
     Tasten nur, wenn nicht pausiert (F9), das Spiel vorne ist und eine kalibrierte Person im
     Bild steht – sonst sofort alles los."""
 
     def __init__(
-        self, keys_cfg: Mapping[str, Any] | None, actions_cfg: Mapping[str, Any] | None, output
+        self,
+        keys_cfg: Mapping[str, Any] | None,
+        actions_cfg: Mapping[str, Any] | None,
+        output,
+        projectile_cfg: Mapping[str, Any] | None = None,
     ) -> None:
         k = dict(keys_cfg or {})
         self.keys = {name: str(k.get(name, d)).lower() for name, d in DEFAULT_KEYS.items()}
+        self.keys |= {name: str(k[name]).lower() for name in BUTTONS if k.get(name) is not None}
         bad = [v for v in self.keys.values() if v not in SCANCODES]
         if bad:
             raise ValueError(f"Unbekannte Tasten in keys: {bad} (erlaubt: {sorted(SCANCODES)})")
@@ -463,10 +481,19 @@ class GameController:
         self.jump_ms = float(k.get("jump_ms", 100))
         self.step_ms = float(k.get("step_ms", 33))
         default_steps = [["down"], ["down", "forward"], ["forward", "punch"]]
-        self.special_steps = [list(s) for s in k.get("special_steps", default_steps)]
-        bad = [n for s in self.special_steps for n in s if n not in LOGICAL_KEYS]
-        if bad:
-            raise ValueError(f"Unbekannte Namen in keys.special_steps: {bad} ({LOGICAL_KEYS})")
+        self.hadouken_steps = [list(x) for x in k.get("hadouken_steps", default_steps)]
+        self.super_steps = [list(x) for x in k.get("super_steps", self.hadouken_steps)]
+        known = {"forward", "back", *self.keys} & set(LOGICAL_KEYS)
+        for name in ("hadouken_steps", "super_steps"):
+            bad = sorted({n for step in getattr(self, name) for n in step} - known)
+            if bad:
+                raise ValueError(f"keys.{name}: keine Taste für {bad} (belegt: {sorted(known)})")
+        self.label = str(k.get("label", ""))  # Name des Spielprofils
+        self.key_labels = {n: str(k.get(f"label_{n}", n)) for n in BUTTONS}  # Namen im Spiel
+        pc = projectile_cfg or {}
+        self.use_super = bool(pc.get("super", True))
+        self.charge_s = float(pc.get("charge_s", 0.8))
+        self._turned_t: float | None = None  # Beginn des Aufladens (gedrehte Haltung)
         self.events = ActionEvents(ActionEventConfig.from_dict(actions_cfg))
         self.output = output
         self.paused = False
@@ -509,17 +536,30 @@ class GameController:
         self.output.clear()
 
     def sequence(self, action: str) -> list[tuple[float, set[str]]]:
-        """Tastenfolge eines Impulses; beim Projektil jeder Schritt ``step_ms``, der letzte
-        (mit Schlag) ``tap_ms``."""
-        if action == "special":
-            n = len(self.special_steps)
+        """Tastenfolge eines Impulses (leer, wenn die Taste nicht belegt ist); bei Hadouken
+        (``special``) und ``super`` jeder Schritt ``step_ms``, der letzte ``tap_ms``."""
+        if action in ("special", "super"):
+            steps = self.hadouken_steps if action == "special" else self.super_steps
+            n = len(steps)
             return [
                 (self.tap_ms if i == n - 1 else self.step_ms, {self.phys(x) for x in s})
-                for i, s in enumerate(self.special_steps)
+                for i, s in enumerate(steps)
             ]
         if action == "jump":
             return [(self.jump_ms, {self.phys("up")})]
-        return [(self.tap_ms, {self.phys(action)})]
+        return [(self.tap_ms, {self.phys(action)})] if action in self.keys else []
+
+    def _charge(self, t_s: float, turned: bool) -> float | None:
+        """Aufladen der Super 0…1 seit Beginn der gedrehten Haltung; ``None`` = nicht gedreht
+        oder ``projectile.super: false``."""
+        if not turned:
+            self._turned_t = None
+        elif self._turned_t is None:
+            self._turned_t = t_s
+        if self._turned_t is None or not self.use_super:
+            return None
+        held = t_s - self._turned_t
+        return 1.0 if held >= self.charge_s else held / self.charge_s
 
     def update(
         self,
@@ -529,8 +569,10 @@ class GameController:
         person_ok: bool,
         focused: bool,
         src_ts_ns: int | None = None,
+        turned: bool = False,
     ) -> dict[str, Any]:
         active = not self.paused and focused and person_ok and act is not None
+        charge = self._charge(t_s, turned)
         if not active:
             self.release()
         else:
@@ -545,9 +587,16 @@ class GameController:
                 logical.add("down")
             self.output.set_hold({self.phys(x) for x in logical}, src_ts_ns)
             for a in fired:
-                self.output.play(self.sequence(a), exclusive=a == "special", src_ts_ns=src_ts_ns)
-                self.last_event = a
+                if a == "special":
+                    a = "super" if charge == 1.0 else a
+                    self._turned_t = t_s if turned else None  # danach neu aufladen
+                steps = self.sequence(a)
+                exclusive = a in ("special", "super")
+                if steps and self.output.play(steps, exclusive, src_ts_ns):
+                    self.last_event = EVENT_NAMES.get(a, a)
         return {
+            "label": self.label,
+            "charge": charge,
             "side": self.side,
             "paused": self.paused,
             "focused": focused,
@@ -609,3 +658,117 @@ def foreground_title() -> str:
     buf = ctypes.create_unicode_buffer(256)
     user32.GetWindowTextW(hwnd, buf, 256)
     return buf.value
+
+
+# ------------------------------------------------------------------------------------------
+# Tastentest: jede Aktion einmal ans Spiel, mit Ansage (--keytest)
+# ------------------------------------------------------------------------------------------
+
+KEYTEST_ACTIONS = {
+    "forward": "VOR",
+    "back": "ZURÜCK",
+    "crouch": "DUCKEN",
+    "jump": "SPRINGEN",
+    "punch": "SCHLAG",
+    "kick": "TRITT",
+    "special": "HADOUKEN",
+    "super": "SUPER",
+    "block": "BLOCK",
+}
+
+
+def key_table(game: GameController) -> list[tuple[str, str, str]]:
+    """``(Aktion, Taste, Name im Spiel)`` des Profils; Schritte einer Folge mit Komma getrennt."""
+    names = {"up": "hoch", "down": "runter", "forward": "vor", "back": "zurück", **game.key_labels}
+    steps = {"crouch": [["down"]], "jump": [["up"]], "block": [["back"]],
+             "special": game.hadouken_steps, "super": game.super_steps}  # fmt: skip
+    rows = []
+    for action, title in KEYTEST_ACTIONS.items():
+        seq = steps.get(action, [[action]])
+        if all(n in ("forward", "back") or n in game.keys for step in seq for n in step):
+            keys = ", ".join("+".join(game.phys(n) for n in step) for step in seq)
+            rows.append((title, keys, ", ".join("+".join(names[n] for n in step) for step in seq)))
+        else:
+            rows.append((title, "–", "nicht belegt"))
+    return rows
+
+
+def format_key_table(game: GameController) -> str:
+    """Tabelle als Markdown (Konsole und README)."""
+    rows = [("Aktion", "Taste", "Name im Spiel"), ("---",) * 3, *key_table(game)]
+    return "\n".join(f"| {' | '.join(row)} |" for row in rows)
+
+
+def run_keytest(
+    game: GameController,
+    window_title: str,
+    foreground: Callable[[], str] = foreground_title,
+    say: Callable[[str], None] = print,
+    clock: Callable[[], float] = time.perf_counter,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Jede Aktion einmal über denselben Weg wie im Spiel, alle 1,5 s eine, vorher angesagt.
+    Bricht ab (``False``), sobald das Fenster des Profils nicht vorne ist."""
+    say(f"In 5 s geht es los: jetzt ins Spiel klicken (Fenster „{window_title}“).")
+    sleep(5.0)
+    for action, (title, keys, name) in zip(KEYTEST_ACTIONS, key_table(game), strict=True):
+        act = {"label": action, "prob": 1.0, "probs": {action: 1.0}}
+        idle = {"label": "idle", "prob": 1.0}
+        move = {"forward": 1, "back": -1}.get(action, 0)
+        said = played = False
+        t0 = clock()
+        while clock() - t0 < 1.5:
+            title_now = foreground()
+            if not window_title or window_title.lower() not in title_now.lower():
+                game.release()
+                say(f"Abbruch: „{window_title}“ ist nicht vorne, sondern „{title_now}“.")
+                return False
+            if not said:
+                say(f"jetzt: {title} → {keys} = {name}")
+                said = True
+            on = clock() - t0 < 0.5  # halten bzw. auslösen, danach 1 s Ruhe
+            sequence = action in ("special", "super")
+            game.update(
+                clock(), act if on and not sequence else idle, move if on else 0, True, True
+            )
+            if sequence and not played:
+                game.output.play(game.sequence(action), exclusive=True)
+                played = True
+            sleep(0.02)
+    game.release()
+    say("Fertig, alle Tasten los.")
+    return True
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from posefighter.config import load_config, profile_overrides, set_nested
+
+    p = argparse.ArgumentParser("posefighter.core.action", description="Tastentest im Spiel")
+    p.add_argument("--keytest", action="store_true", required=True)
+    p.add_argument("--game", help="Spielprofil aus config.yml (Standard: game)")
+    p.add_argument("--table", action="store_true", help="nur die Tastentabelle ausgeben")
+    args = p.parse_args(argv)
+    cfg = load_config()
+    try:
+        overrides = profile_overrides(cfg, "game_profiles", args.game or cfg.get("game"))
+    except ValueError as exc:
+        p.error(str(exc))
+    for key, value in overrides.items():
+        set_nested(cfg, key, value)
+    keys = cfg["keys"]
+    output = KeyOutput(None if args.table else KeyboardSender(), float(keys["watchdog_s"]))
+    game = GameController(keys, cfg.get("actions"), output)
+    if args.table:
+        print(format_key_table(game))
+        return 0
+    output.start()
+    try:
+        return 0 if run_keytest(game, str(keys.get("window_title", ""))) else 1
+    finally:
+        output.close()
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # „→“ auch bei Umleitung in eine Datei
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    sys.exit(main())

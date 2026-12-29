@@ -338,7 +338,7 @@ def draw_action(g, act: dict, size: tuple[int, int], names: dict[str, str]) -> N
 
 
 def draw_game(g, game: dict, size: tuple[int, int]) -> None:
-    """``--app play``: Spielerseite groß, Pause/aktiv, gedrückte Tasten, Latenz Capture → Taste.
+    """``--app play``: Spielprofil, Spielerseite groß, Pause/aktiv, gedrückte Tasten, Latenz.
     Schmal unten links (über der Stufenzeile, links vom Kalibrier-Panel), damit es weder HUD
     noch die roten Warnungen in der Mitte verdeckt."""
     h = size[1]
@@ -351,6 +351,7 @@ def draw_game(g, game: dict, size: tuple[int, int]) -> None:
     else:
         state, color = "TASTEN AUS", GREY
     lat = game.get("latency_ms")
+    front = (game.get("foreground") or "–")[:22]
     lines = [
         (f"ICH {'LINKS' if left else 'RECHTS'}", 1.1, YELLOW, 3),
         (f"vor = {'→' if left else '←'}   F8 Seite", 0.55, WHITE, 2),
@@ -358,7 +359,7 @@ def draw_game(g, game: dict, size: tuple[int, int]) -> None:
         ("Tasten: " + (" ".join(game.get("keys") or []) or "–"), 0.55, WHITE, 2),
         (f"letzte: {game.get('event') or '–'}", 0.55, WHITE, 2),
         (f"Capture→Taste {'–' if lat is None else f'{lat:.0f}'} ms", 0.55, WHITE, 2),
-        (f"vorne: {(game.get('foreground') or '–')[:22]}", 0.45, GREY, 1),
+        (f"{game.get('label') or '–'} · vorne: {front}", 0.45, GREY, 1),
     ]
     if game.get("side_auto"):  # automatischer Seitenwechsel
         lines.insert(

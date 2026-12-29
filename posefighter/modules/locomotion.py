@@ -82,7 +82,9 @@ class LocomotionModule(Module):
 
         keys = cfg_get(cfg, "keys", {}) or {}
         output = KeyOutput(KeyboardSender(), float(keys.get("watchdog_s", 0.4)))
-        self.game = GameController(keys, cfg_get(cfg, "actions", {}), output)
+        self.game = GameController(
+            keys, cfg_get(cfg, "actions", {}), output, cfg_get(cfg, "projectile", {})
+        )
         self._window_title = str(keys.get("window_title", "")).lower()
         output.start()
         self.hotkeys = Hotkeys()
@@ -92,8 +94,8 @@ class LocomotionModule(Module):
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
         kernel32.SetPriorityClass(ctypes.c_void_p(kernel32.GetCurrentProcess()), 0x8000)
         atexit.register(self._close_game)  # auch bei Absturz: alle Tasten los
-        log.info("Spielsteuerung: Tasten %s, Seite %s, Fenster '%s' (F8 Seite, F9 Pause)",
-                 self.game.keys, self.game.side, self._window_title)  # fmt: skip
+        log.info("Spielsteuerung %s: Tasten %s, Seite %s, Fenster '%s' (F8 Seite, F9 Pause)",
+                 self.game.label, self.game.keys, self.game.side, self._window_title)  # fmt: skip
         self._start_side_auto(cfg)
 
     def _start_side_auto(self, cfg: dict) -> None:
@@ -140,8 +142,9 @@ class LocomotionModule(Module):
         focused = bool(self._window_title) and self._window_title in title.lower()
         try:
             status = self.game.update(
-                t_s, act, int(loc.get("move_hold", 0)), ok, focused, int(feats["ts_ns"])
-            )
+                t_s, act, int(loc.get("move_hold", 0)), ok, focused, int(feats["ts_ns"]),
+                turned=bool(feats.get("turned")),
+            )  # fmt: skip
         except Exception:
             self.game.release()
             raise
